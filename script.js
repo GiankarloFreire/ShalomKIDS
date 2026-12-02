@@ -1,4 +1,4 @@
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyB_me4Bzl2UDbIUOH2LdGM70mfg_6Dckt7F5JbhQNQbN3GqLJeff-q_U0zZAZmOS6wQw/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbyB_me4Bzl2UDbIUOH2LdGM70mfg_6Dckt7F5JbhQNQbN3GqLJeff-q_U0zZAZmOS6wQw/exec';
 
 let db = {
     responsaveis: [],
@@ -10,6 +10,18 @@ let db = {
 };
 
 let sqlCount = 0;
+
+// Função auxiliar que envia os dados para o Google Apps Script sem erro de CORS
+async function enviarParaGoogle(acao, dados) {
+    const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ acao, ...dados })
+    });
+    const data = await res.json();
+    if (data.erro) throw new Error(data.erro);
+    return data;
+}
 
 // ============================================================================
 // NAVEGAÇÃO POR ABAS E NOTIFICAÇÕES
@@ -43,17 +55,16 @@ function mostrarToast(mensagem) {
 function escaparHTML(texto) {
     if (texto === null || texto === undefined) return '';
     return String(texto)
-        .replace(/&/g, '&')
-        .replace(/</g, '<')
-        .replace(/>/g, '>')
-        .replace(/"/g, '"')
-        .replace(/'/g, ''');
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function calcularIdade(dataNascimento) {
     if (!dataNascimento) return '-';
-    const dataLimpa = String(dataNascimento).split('T')[0];
-    const nasc = new Date(dataLimpa + 'T00:00:00');
+    const nasc = new Date(dataNascimento + 'T00:00:00');
     if (isNaN(nasc.getTime())) return '-';
     const hoje = new Date();
     let idade = hoje.getFullYear() - nasc.getFullYear();
@@ -116,60 +127,71 @@ function limparConsoleSQL() {
 }
 
 // ============================================================================
-// COMUNICAÇÃO COM O GOOGLE APPS SCRIPT (GOOGLE SHEETS)
+// CARREGAMENTO DE DADOS DO GOOGLE SHEETS
 // ============================================================================
-async function chamarAppsScriptPost(action, payload) {
-    // Usa text/plain para evitar preflight CORS bloqueado pelo Google Apps Script
-    const res = await fetch(APPS_SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload })
-    });
-    if (!res.ok) {
-        throw new Error(`Falha HTTP ${res.status}`);
-    }
-    return await res.json();
-}
-
 async function carregarBancoDoServidor() {
     try {
-        const url = `${APPS_SCRIPT_URL}?action=dados&_t=${Date.now()}`;
-        const res = await fetch(url);
+        const res = await fetch(`${API_URL}?acao=dados`);
         if (!res.ok) throw new Error('Resposta inválida do Google Apps Script');
-        const data = await res.json();
-        if (data.erro) throw new Error(data.erro);
+        const dadosRecebidos = await res.json();
 
-        db = {
-            responsaveis: data.responsaveis || [],
-            responsaveis_emails: data.responsaveis_emails || [],
-            termos_adesao: data.termos_adesao || [],
-            criancas: data.criancas || [],
-            eventos: data.eventos || [],
-            presenca_espaco_kids: data.presenca_espaco_kids || []
-        };
+        // Converte IDs vindos da planilha para números para evitar falhas nas comparações (===)
+        db.responsaveis = (dadosRecebidos.responsaveis || []).map(r => ({
+            ...r,
+            id_responsavel: Number(r.id_responsavel),
+            cpf: String(r.cpf || ''),
+            telefone: String(r.telefone || '')
+        }));
 
-        db.criancas.forEach(c => {
-            if (c.data_nascimento) {
-                c.data_nascimento = String(c.data_nascimento).split('T')[0];
-            }
-        });
+        db.responsaveis_emails = (dadosRecebidos.responsaveis_emails || []).map(e => ({
+            ...e,
+            id_email: Number(e.id_email),
+            id_responsavel: Number(e.id_responsavel)
+        }));
+
+        db.termos_adesao = (dadosRecebidos.termos_adesao || []).map(t => ({
+            ...t,
+            id_termo: Number(t.id_termo),
+            id_responsavel: Number(t.id_responsavel)
+        }));
+
+        db.criancas = (dadosRecebidos.criancas || []).map(c => ({
+            ...c,
+            id_crianca: Number(c.id_crianca),
+            id_responsavel_principal: Number(c.id_responsavel_principal),
+            data_nascimento: c.data_nascimento ? String(c.data_nascimento).split('T')[0] : ''
+        }));
+
+        db.eventos = (dadosRecebidos.eventos || []).map(ev => ({
+            ...ev,
+            id_evento: Number(ev.id_evento)
+        }));
+
+        db.presenca_espaco_kids = (dadosRecebidos.presenca_espaco_kids || []).map(p => ({
+            ...p,
+            id_presenca: Number(p.id_presenca),
+            id_evento: Number(p.id_evento),
+            id_crianca: Number(p.id_crianca),
+            id_responsavel_entrada: Number(p.id_responsavel_entrada),
+            id_responsavel_saida: p.id_responsavel_saida ? Number(p.id_responsavel_saida) : null
+        }));
 
         atualizarTudo();
     } catch (erro) {
-        console.error('Erro ao conectar ao Google Apps Script:', erro);
-        mostrarToast('Erro ao carregar dados da planilha no Google Drive.');
+        console.error('Erro ao conectar ao Google Sheets:', erro);
+        mostrarToast('Erro ao conectar com o Google Sheets! Verifique a API_URL.');
         atualizarTudo();
     }
 }
 
 async function resetarBancoDados() {
     await carregarBancoDoServidor();
-    mostrarToast('Dados recarregados da planilha kidsDB.');
+    mostrarToast('Dados recarregados do Google Sheets.');
 }
 
 function exportarDumpSQL() {
     const linhas = [
-        '-- Dump SQL gerado pela interface Espaço Kids (kidsDB / Google Sheets)',
+        '-- Dump SQL gerado pela interface Espaço Kids (kidsDB)',
         `-- Data: ${new Date().toLocaleString('pt-BR')}`,
         'USE kidsDB;',
         ''
@@ -222,7 +244,7 @@ function atualizarTudo() {
 }
 
 function atualizarEstatisticas() {
-    const presentes = db.presenca_espaco_kids.filter(p => String(p.status).toUpperCase() === 'PRESENTE').length;
+    const presentes = db.presenca_espaco_kids.filter(p => p.status === 'PRESENTE').length;
     document.getElementById('stat-presentes').textContent = presentes;
     document.getElementById('stat-criancas').textContent = db.criancas.length;
     document.getElementById('stat-responsaveis').textContent = db.responsaveis.length;
@@ -257,11 +279,11 @@ function atualizarSelects() {
 }
 
 function autoSelecionarResponsavelCheckin() {
-    const idCrianca = document.getElementById('checkin-crianca')?.value;
+    const idCrianca = parseInt(document.getElementById('checkin-crianca')?.value);
     const selectResp = document.getElementById('checkin-responsavel');
     if (!idCrianca || !selectResp) return;
 
-    const crianca = db.criancas.find(c => String(c.id_crianca) === String(idCrianca));
+    const crianca = db.criancas.find(c => c.id_crianca === idCrianca);
     if (crianca && crianca.id_responsavel_principal) {
         selectResp.value = crianca.id_responsavel_principal;
     }
@@ -273,7 +295,7 @@ function renderizarTabelaPresentes(logarSQL = false) {
     const selectEvento = document.getElementById('filtro-evento-presenca');
     if (!tbody || !selectEvento) return;
 
-    const idEvento = selectEvento.value;
+    const idEvento = parseInt(selectEvento.value);
     if (!idEvento) {
         tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--texto-suave);">Selecione ou cadastre um evento para visualizar as crianças presentes.</td></tr>';
         if (badge) badge.textContent = '0 presentes';
@@ -281,7 +303,7 @@ function renderizarTabelaPresentes(logarSQL = false) {
     }
 
     const presentes = db.presenca_espaco_kids
-        .filter(p => String(p.id_evento) === String(idEvento) && String(p.status).toUpperCase() === 'PRESENTE')
+        .filter(p => p.id_evento === idEvento && p.status === 'PRESENTE')
         .sort((a, b) => new Date(b.data_hora_entrada) - new Date(a.data_hora_entrada));
 
     if (badge) {
@@ -301,8 +323,8 @@ function renderizarTabelaPresentes(logarSQL = false) {
     }
 
     tbody.innerHTML = presentes.map(p => {
-        const crianca = db.criancas.find(c => String(c.id_crianca) === String(p.id_crianca)) || {};
-        const resp = db.responsaveis.find(r => String(r.id_responsavel) === String(p.id_responsavel_entrada)) || {};
+        const crianca = db.criancas.find(c => c.id_crianca === p.id_crianca) || {};
+        const resp = db.responsaveis.find(r => r.id_responsavel === p.id_responsavel_entrada) || {};
         const alertas = [crianca.alergias, crianca.necessidades_especiais].filter(Boolean).join(' | ');
 
         return `
@@ -313,7 +335,7 @@ function renderizarTabelaPresentes(logarSQL = false) {
                 <td>${escaparHTML(resp.nome || '-')}</td>
                 <td>${escaparHTML(resp.telefone || '-')}</td>
                 <td>${formatarDataHora(p.data_hora_entrada)}</td>
-                <td><button type="button" class="btn btn-outline btn-sm" onclick="abrirModalCheckout('${escaparHTML(p.id_presenca)}')">Check-out</button></td>
+                <td><button type="button" class="btn btn-outline btn-sm" onclick="abrirModalCheckout(${p.id_presenca})">Check-out</button></td>
             </tr>
         `;
     }).join('');
@@ -330,10 +352,10 @@ function renderizarTabelaResponsaveis() {
 
     tbody.innerHTML = db.responsaveis.map(r => {
         const emails = db.responsaveis_emails
-            .filter(e => String(e.id_responsavel) === String(r.id_responsavel))
+            .filter(e => e.id_responsavel === r.id_responsavel)
             .map(e => escaparHTML(e.email))
             .join('<br>');
-        const termo = db.termos_adesao.find(t => String(t.id_responsavel) === String(r.id_responsavel));
+        const termo = db.termos_adesao.find(t => t.id_responsavel === r.id_responsavel);
         const endereco = [r.logradouro, r.numero, r.bairro, r.cidade, r.uf].filter(Boolean).join(', ');
 
         return `
@@ -360,7 +382,7 @@ function renderizarTabelaCriancas() {
     }
 
     tbody.innerHTML = db.criancas.map(c => {
-        const resp = db.responsaveis.find(r => String(r.id_responsavel) === String(c.id_responsavel_principal));
+        const resp = db.responsaveis.find(r => r.id_responsavel === c.id_responsavel_principal);
         const saude = [c.alergias, c.necessidades_especiais, c.observacoes_medicas].filter(Boolean).join(' | ');
 
         return `
@@ -399,7 +421,7 @@ function renderizarTabelaEventos() {
 // ============================================================================
 // BUSCA RÁPIDA DE EMERGÊNCIA (CONSULTA 1)
 // ============================================================================
-async function executarBuscaEmergencia(logarSQL = false) {
+function executarBuscaEmergencia(logarSQL = false) {
     const input = document.getElementById('busca-emergencia');
     const container = document.getElementById('resultado-emergencia');
     if (!input || !container) return;
@@ -417,38 +439,29 @@ async function executarBuscaEmergencia(logarSQL = false) {
         );
     }
 
-    let resultados = [];
-    try {
-        const res = await fetch(`${APPS_SCRIPT_URL}?action=emergencia&termo=${encodeURIComponent(termo)}&_t=${Date.now()}`);
-        if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data)) resultados = data;
-        }
-    } catch {
-        const t = termo.toLowerCase();
-        resultados = db.presenca_espaco_kids
-            .filter(p => String(p.status).toUpperCase() === 'PRESENTE')
-            .map(p => {
-                const c = db.criancas.find(x => String(x.id_crianca) === String(p.id_crianca)) || {};
-                const r = db.responsaveis.find(x => String(x.id_responsavel) === String(c.id_responsavel_principal)) || {};
-                return {
-                    nome_crianca: c.nome,
-                    idade: calcularIdade(c.data_nascimento),
-                    tipo_sanguineo: c.tipo_sanguineo,
-                    alergias: c.alergias,
-                    necessidades_especiais: c.necessidades_especiais,
-                    observacoes_medicas: c.observacoes_medicas,
-                    nome_responsavel: r.nome,
-                    parentesco: r.parentesco,
-                    telefone: r.telefone,
-                    pulseira_identificacao: p.pulseira_identificacao
-                };
-            })
-            .filter(item =>
-                (item.nome_crianca || '').toLowerCase().includes(t) ||
-                (item.pulseira_identificacao || '').toLowerCase() === t
-            );
-    }
+    const t = termo.toLowerCase();
+    const resultados = db.presenca_espaco_kids
+        .filter(p => p.status === 'PRESENTE')
+        .map(p => {
+            const c = db.criancas.find(x => x.id_crianca === p.id_crianca) || {};
+            const r = db.responsaveis.find(x => x.id_responsavel === c.id_responsavel_principal) || {};
+            return {
+                nome_crianca: c.nome,
+                idade: calcularIdade(c.data_nascimento),
+                tipo_sanguineo: c.tipo_sanguineo,
+                alergias: c.alergias,
+                necessidades_especiais: c.necessidades_especiais,
+                observacoes_medicas: c.observacoes_medicas,
+                nome_responsavel: r.nome,
+                parentesco: r.parentesco,
+                telefone: r.telefone,
+                pulseira_identificacao: p.pulseira_identificacao
+            };
+        })
+        .filter(item =>
+            (item.nome_crianca || '').toLowerCase().includes(t) ||
+            (item.pulseira_identificacao || '').toLowerCase() === t
+        );
 
     if (resultados.length === 0) {
         container.innerHTML = '<p style="color: var(--texto-suave); font-size: 0.9rem;">Nenhuma criança presente encontrada com esse nome ou pulseira.</p>';
@@ -504,13 +517,13 @@ function alternarHashTermo() {
 }
 
 function abrirModalCheckout(idPresenca) {
-    const presenca = db.presenca_espaco_kids.find(p => String(p.id_presenca) === String(idPresenca));
+    const presenca = db.presenca_espaco_kids.find(p => p.id_presenca === idPresenca);
     if (!presenca) return;
 
-    const crianca = db.criancas.find(c => String(c.id_crianca) === String(presenca.id_crianca)) || {};
+    const crianca = db.criancas.find(c => c.id_crianca === presenca.id_crianca) || {};
     document.getElementById('checkout-id-presenca').value = idPresenca;
     document.getElementById('checkout-info-crianca').innerHTML =
-        `<strong>Criança:</strong> ${escaparHTML(crianca.nome || '-')} • <strong>Pulseira:</strong> ${escaparHTML(presenca.pulseira_identificacao || '-')}`;
+        `<strong>Criança:</strong> ${escaparHTML(crianca.nome || '-')} &bull; <strong>Pulseira:</strong> ${escaparHTML(presenca.pulseira_identificacao || '-')}`;
     document.getElementById('checkout-responsavel').value = crianca.id_responsavel_principal || '';
     document.getElementById('checkout-obs').value = '';
     document.getElementById('modal-checkout').classList.add('open');
@@ -521,7 +534,7 @@ function fecharModalCheckout() {
 }
 
 // ============================================================================
-// OPERAÇÕES CRUD VIA GOOGLE APPS SCRIPT
+// OPERAÇÕES CRUD COM O GOOGLE SHEETS
 // ============================================================================
 async function cadastrarResponsavel(event) {
     event.preventDefault();
@@ -548,8 +561,7 @@ async function cadastrarResponsavel(event) {
             termo_aceito: document.getElementById('termo-aceito').checked
         };
 
-        const data = await chamarAppsScriptPost('cadastrarResponsavel', payload);
-        if (data.erro) return mostrarToast(data.erro);
+        const data = await enviarParaGoogle('cadastrarResponsavel', payload);
 
         registrarLogSQL(
             'INSERT Responsável + E-mails + Termo',
@@ -560,9 +572,8 @@ async function cadastrarResponsavel(event) {
         alternarHashTermo();
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao salvar responsável no Google Sheets.');
+    } catch (err) {
+        mostrarToast(err.message);
     }
 }
 
@@ -570,7 +581,7 @@ async function cadastrarCrianca(event) {
     event.preventDefault();
     try {
         const payload = {
-            id_responsavel_principal: parseInt(document.getElementById('crianca-responsavel').value, 10),
+            id_responsavel_principal: parseInt(document.getElementById('crianca-responsavel').value),
             nome: document.getElementById('crianca-nome').value.trim(),
             data_nascimento: document.getElementById('crianca-nascimento').value,
             tipo_sanguineo: document.getElementById('crianca-sangue').value,
@@ -579,8 +590,7 @@ async function cadastrarCrianca(event) {
             observacoes_medicas: document.getElementById('crianca-obs').value.trim()
         };
 
-        const data = await chamarAppsScriptPost('cadastrarCrianca', payload);
-        if (data.erro) return mostrarToast(data.erro);
+        const data = await enviarParaGoogle('cadastrarCrianca', payload);
 
         registrarLogSQL(
             'INSERT Criança',
@@ -590,9 +600,8 @@ async function cadastrarCrianca(event) {
         document.getElementById('form-crianca').reset();
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao salvar criança no Google Sheets.');
+    } catch (err) {
+        mostrarToast(err.message);
     }
 }
 
@@ -606,8 +615,7 @@ async function cadastrarEvento(event) {
             data_fim: document.getElementById('evento-fim').value
         };
 
-        const data = await chamarAppsScriptPost('cadastrarEvento', payload);
-        if (data.erro) return mostrarToast(data.erro);
+        const data = await enviarParaGoogle('cadastrarEvento', payload);
 
         registrarLogSQL(
             'INSERT Evento',
@@ -617,9 +625,8 @@ async function cadastrarEvento(event) {
         document.getElementById('form-evento').reset();
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao criar evento no Google Sheets.');
+    } catch (err) {
+        mostrarToast(err.message);
     }
 }
 
@@ -627,15 +634,14 @@ async function registrarCheckin(event) {
     event.preventDefault();
     try {
         const payload = {
-            id_evento: parseInt(document.getElementById('checkin-evento').value, 10),
-            id_crianca: parseInt(document.getElementById('checkin-crianca').value, 10),
-            id_responsavel_entrada: parseInt(document.getElementById('checkin-responsavel').value, 10),
+            id_evento: parseInt(document.getElementById('checkin-evento').value),
+            id_crianca: parseInt(document.getElementById('checkin-crianca').value),
+            id_responsavel_entrada: parseInt(document.getElementById('checkin-responsavel').value),
             pulseira_identificacao: document.getElementById('checkin-pulseira').value.trim().toUpperCase(),
             observacoes_turno: document.getElementById('checkin-obs').value.trim()
         };
 
-        const data = await chamarAppsScriptPost('registrarCheckin', payload);
-        if (data.erro) return mostrarToast(data.erro);
+        const data = await enviarParaGoogle('checkin', payload);
 
         registrarLogSQL(
             'INSERT Check-in (PRESENTE)',
@@ -646,29 +652,27 @@ async function registrarCheckin(event) {
         document.getElementById('checkin-obs').value = '';
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao registrar check-in no Google Sheets.');
+    } catch (err) {
+        mostrarToast(err.message);
     }
 }
 
 async function confirmarCheckout() {
     try {
-        const idPresenca = parseInt(document.getElementById('checkout-id-presenca').value, 10);
-        const idRespSaida = parseInt(document.getElementById('checkout-responsavel').value, 10);
+        const idPresenca = parseInt(document.getElementById('checkout-id-presenca').value);
+        const idRespSaida = parseInt(document.getElementById('checkout-responsavel').value);
         const obsSaida = document.getElementById('checkout-obs').value.trim();
 
-        const presenca = db.presenca_espaco_kids.find(p => String(p.id_presenca) === String(idPresenca));
+        const presenca = db.presenca_espaco_kids.find(p => p.id_presenca === idPresenca);
         const obsFinal = obsSaida
-            ? (presenca?.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
-            : (presenca?.observacoes_turno || '');
+            ? (presenca.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
+            : presenca.observacoes_turno;
 
-        const data = await chamarAppsScriptPost('confirmarCheckout', {
+        const data = await enviarParaGoogle('checkout', {
             id_presenca: idPresenca,
             id_responsavel_saida: idRespSaida,
             observacoes_turno: obsFinal
         });
-        if (data.erro) return mostrarToast(data.erro);
 
         registrarLogSQL(
             'UPDATE Check-out (AUSENTE)',
@@ -678,9 +682,8 @@ async function confirmarCheckout() {
         fecharModalCheckout();
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao registrar check-out no Google Sheets.');
+    } catch (err) {
+        mostrarToast(err.message);
     }
 }
 
