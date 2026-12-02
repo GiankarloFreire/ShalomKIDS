@@ -129,7 +129,8 @@ async function carregarBancoDoServidor() {
             ...c,
             id_crianca: Number(c.id_crianca),
             id_responsavel_principal: Number(c.id_responsavel_principal),
-            data_nascimento: c.data_nascimento ? String(c.data_nascimento).split('T')[0] : ''
+            data_nascimento: c.data_nascimento ? String(c.data_nascimento).split('T')[0] : '',
+            shalom: c.shalom || 'Não é do Shalom'
         }));
 
         db.eventos = (dadosRecebidos.eventos || []).map(ev => ({
@@ -293,13 +294,17 @@ function renderizarTabelaCriancas() {
     if (!tbody) return;
 
     if (db.criancas.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--texto-suave);">Nenhuma criança cadastrada.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--texto-suave);">Nenhuma criança cadastrada.</td></tr>';
         return;
     }
 
     tbody.innerHTML = db.criancas.map(c => {
         const resp = db.responsaveis.find(r => r.id_responsavel === c.id_responsavel_principal);
         const saude = [c.alergias, c.necessidades_especiais, c.observacoes_medicas].filter(Boolean).join(' | ');
+        const ehShalom = c.shalom === 'É do Shalom';
+        const badgeShalom = ehShalom
+            ? '<span class="badge badge-laranja">É do Shalom</span>'
+            : '<span class="badge badge-azul">Não é do Shalom</span>';
 
         return `
             <tr>
@@ -307,6 +312,7 @@ function renderizarTabelaCriancas() {
                 <td><strong>${escaparHTML(c.nome)}</strong></td>
                 <td>${calcularIdade(c.data_nascimento)} anos <small style="color: var(--texto-suave);">(${escaparHTML(c.data_nascimento)})</small></td>
                 <td><span class="badge badge-azul">${escaparHTML(c.tipo_sanguineo || 'N/I')}</span></td>
+                <td>${badgeShalom}</td>
                 <td>${resp ? escaparHTML(`${resp.nome} (${resp.parentesco})`) : '-'}</td>
                 <td>${saude ? `<span class="badge badge-alerta">${escaparHTML(saude)}</span>` : '<span style="color: var(--texto-suave);">Sem observações</span>'}</td>
             </tr>
@@ -489,6 +495,7 @@ async function cadastrarCrianca(event) {
             nome: document.getElementById('crianca-nome').value.trim(),
             data_nascimento: document.getElementById('crianca-nascimento').value,
             tipo_sanguineo: document.getElementById('crianca-sangue').value,
+            shalom: document.getElementById('crianca-shalom').value,
             alergias: document.getElementById('crianca-alergias').value.trim(),
             necessidades_especiais: document.getElementById('crianca-necessidades').value.trim(),
             observacoes_medicas: document.getElementById('crianca-obs').value.trim()
