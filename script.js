@@ -10,9 +10,6 @@ let db = {
     presenca_espaco_kids: []
 };
 
-let sqlCount = 0;
-
-// Envia no formato exato { action, payload } que o seu Apps Script espera
 async function enviarParaGoogle(action, payload) {
     const res = await fetch(API_URL, {
         method: 'POST',
@@ -51,7 +48,7 @@ function mostrarToast(mensagem) {
 }
 
 // ============================================================================
-// UTILITÁRIOS DE FORMATAÇÃO, HASH E CONSOLE SQL
+// UTILITÁRIOS DE FORMATAÇÃO E HASH
 // ============================================================================
 function escaparHTML(texto) {
     if (texto === null || texto === undefined) return '';
@@ -98,33 +95,6 @@ function gerarHashSimulado(base = '') {
         hash += val.toString(16);
     }
     return hash;
-}
-
-function registrarLogSQL(operacao, sql) {
-    const logEl = document.getElementById('sql-console-log');
-    const countEl = document.getElementById('sql-count');
-    if (!logEl) return;
-
-    sqlCount++;
-    if (countEl) countEl.textContent = sqlCount;
-
-    const entry = document.createElement('div');
-    entry.className = 'sql-entry';
-    const hora = new Date().toLocaleTimeString('pt-BR');
-    entry.innerHTML = `
-        <div class="sql-meta">[${hora}] ${escaparHTML(operacao)}</div>
-        <div class="sql-code">${escaparHTML(sql)}</div>
-    `;
-    logEl.prepend(entry);
-}
-
-function limparConsoleSQL() {
-    const logEl = document.getElementById('sql-console-log');
-    const countEl = document.getElementById('sql-count');
-    if (logEl) logEl.innerHTML = '';
-    sqlCount = 0;
-    if (countEl) countEl.textContent = '0';
-    mostrarToast('Console SQL limpo.');
 }
 
 // ============================================================================
@@ -184,60 +154,13 @@ async function carregarBancoDoServidor() {
     }
 }
 
-async function resetarBancoDados() {
-    await carregarBancoDoServidor();
-    mostrarToast('Dados recarregados do Google Sheets.');
-}
-
-function exportarDumpSQL() {
-    const linhas = [
-        '-- Dump SQL gerado pela interface Espaço Kids (kidsDB)',
-        `-- Data: ${new Date().toLocaleString('pt-BR')}`,
-        'USE kidsDB;',
-        ''
-    ];
-
-    db.responsaveis.forEach(r => {
-        linhas.push(`INSERT INTO responsaveis (id_responsavel, nome, cpf, telefone, parentesco, logradouro, numero, bairro, cidade, uf, cep) VALUES (${r.id_responsavel}, '${r.nome}', '${r.cpf}', '${r.telefone}', '${r.parentesco}', ${r.logradouro ? `'${r.logradouro}'` : 'NULL'}, ${r.numero ? `'${r.numero}'` : 'NULL'}, ${r.bairro ? `'${r.bairro}'` : 'NULL'}, ${r.cidade ? `'${r.cidade}'` : 'NULL'}, ${r.uf ? `'${r.uf}'` : 'NULL'}, ${r.cep ? `'${r.cep}'` : 'NULL'});`);
-    });
-
-    db.responsaveis_emails.forEach(e => {
-        linhas.push(`INSERT INTO responsaveis_emails (id_email, id_responsavel, email) VALUES (${e.id_email}, ${e.id_responsavel}, '${e.email}');`);
-    });
-
-    db.termos_adesao.forEach(t => {
-        linhas.push(`INSERT INTO termos_adesao (id_termo, id_responsavel, tipo_assinatura, hash_assinatura_digital, termo_aceito) VALUES (${t.id_termo}, ${t.id_responsavel}, '${t.tipo_assinatura}', ${t.hash_assinatura_digital ? `'${t.hash_assinatura_digital}'` : 'NULL'}, ${t.termo_aceito ? 1 : 0});`);
-    });
-
-    db.criancas.forEach(c => {
-        linhas.push(`INSERT INTO criancas (id_crianca, id_responsavel_principal, nome, data_nascimento, tipo_sanguineo, alergias, necessidades_especiais, observacoes_medicas) VALUES (${c.id_crianca}, ${c.id_responsavel_principal}, '${c.nome}', '${c.data_nascimento}', ${c.tipo_sanguineo ? `'${c.tipo_sanguineo}'` : 'NULL'}, ${c.alergias ? `'${c.alergias}'` : 'NULL'}, ${c.necessidades_especiais ? `'${c.necessidades_especiais}'` : 'NULL'}, ${c.observacoes_medicas ? `'${c.observacoes_medicas}'` : 'NULL'});`);
-    });
-
-    db.eventos.forEach(ev => {
-        linhas.push(`INSERT INTO eventos (id_evento, nome_evento, local, data_inicio, data_fim) VALUES (${ev.id_evento}, '${ev.nome_evento}', ${ev.local ? `'${ev.local}'` : 'NULL'}, '${ev.data_inicio}', '${ev.data_fim}');`);
-    });
-
-    db.presenca_espaco_kids.forEach(p => {
-        linhas.push(`INSERT INTO presenca_espaco_kids (id_presenca, id_evento, id_crianca, id_responsavel_entrada, id_responsavel_saida, status, pulseira_identificacao, observacoes_turno) VALUES (${p.id_presenca}, ${p.id_evento}, ${p.id_crianca}, ${p.id_responsavel_entrada}, ${p.id_responsavel_saida || 'NULL'}, '${p.status}', '${p.pulseira_identificacao || ''}', ${p.observacoes_turno ? `'${p.observacoes_turno}'` : 'NULL'});`);
-    });
-
-    const blob = new Blob([linhas.join('\n')], { type: 'text/sql;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `kidsDB_dump_${new Date().toISOString().slice(0, 10)}.sql`;
-    a.click();
-    URL.revokeObjectURL(url);
-    mostrarToast('Dump SQL exportado com sucesso!');
-}
-
 // ============================================================================
 // ATUALIZAÇÃO DA INTERFACE (INDICADORES, SELECTS E TABELAS)
 // ============================================================================
 function atualizarTudo() {
     atualizarEstatisticas();
     atualizarSelects();
-    renderizarTabelaPresentes(false);
+    renderizarTabelaPresentes();
     renderizarTabelaResponsaveis();
     renderizarTabelaCriancas();
     renderizarTabelaEventos();
@@ -289,7 +212,7 @@ function autoSelecionarResponsavelCheckin() {
     }
 }
 
-function renderizarTabelaPresentes(logarSQL = false) {
+function renderizarTabelaPresentes() {
     const tbody = document.getElementById('tbody-presentes');
     const badge = document.getElementById('badge-total-evento');
     const selectEvento = document.getElementById('filtro-evento-presenca');
@@ -308,13 +231,6 @@ function renderizarTabelaPresentes(logarSQL = false) {
 
     if (badge) {
         badge.textContent = `${presentes.length} ${presentes.length === 1 ? 'presente' : 'presentes'}`;
-    }
-
-    if (logarSQL) {
-        registrarLogSQL(
-            'CONSULTA 2 (Filtro de Frequência)',
-            `SELECT c.nome, r.nome, r.telefone, p.pulseira_identificacao, p.data_hora_entrada\nFROM presenca_espaco_kids p\nJOIN criancas c ON p.id_crianca = c.id_crianca\nJOIN responsaveis r ON c.id_responsavel_principal = r.id_responsavel\nWHERE p.id_evento = ${idEvento} AND p.status = 'PRESENTE'\nORDER BY p.data_hora_entrada DESC;`
-        );
     }
 
     if (presentes.length === 0) {
@@ -419,9 +335,9 @@ function renderizarTabelaEventos() {
 }
 
 // ============================================================================
-// BUSCA RÁPIDA DE EMERGÊNCIA (CONSULTA 1)
+// BUSCA RÁPIDA DE EMERGÊNCIA
 // ============================================================================
-function executarBuscaEmergencia(logarSQL = false) {
+function executarBuscaEmergencia() {
     const input = document.getElementById('busca-emergencia');
     const container = document.getElementById('resultado-emergencia');
     if (!input || !container) return;
@@ -430,13 +346,6 @@ function executarBuscaEmergencia(logarSQL = false) {
     if (!termo) {
         container.innerHTML = '';
         return;
-    }
-
-    if (logarSQL) {
-        registrarLogSQL(
-            'CONSULTA 1 (Busca Rápida de Emergência)',
-            `SELECT c.nome, TIMESTAMPDIFF(YEAR, c.data_nascimento, CURDATE()) AS idade, c.alergias, c.necessidades_especiais, c.observacoes_medicas, r.nome, r.telefone, p.pulseira_identificacao\nFROM presenca_espaco_kids p\nJOIN criancas c ON p.id_crianca = c.id_crianca\nJOIN responsaveis r ON c.id_responsavel_principal = r.id_responsavel\nWHERE (c.nome LIKE '%${termo}%' OR p.pulseira_identificacao = '${termo}') AND p.status = 'PRESENTE';`
-        );
     }
 
     const t = termo.toLowerCase();
@@ -563,11 +472,6 @@ async function cadastrarResponsavel(event) {
 
         const data = await enviarParaGoogle('cadastrarResponsavel', payload);
 
-        registrarLogSQL(
-            'INSERT Responsável + E-mails + Termo',
-            `INSERT INTO responsaveis (nome, cpf, telefone, parentesco) VALUES ('${payload.nome}', '${payload.cpf}', '${payload.telefone}', '${payload.parentesco}');`
-        );
-
         document.getElementById('form-responsavel').reset();
         alternarHashTermo();
         mostrarToast(data.mensagem);
@@ -592,11 +496,6 @@ async function cadastrarCrianca(event) {
 
         const data = await enviarParaGoogle('cadastrarCrianca', payload);
 
-        registrarLogSQL(
-            'INSERT Criança',
-            `INSERT INTO criancas (id_responsavel_principal, nome, data_nascimento, tipo_sanguineo) VALUES (${payload.id_responsavel_principal}, '${payload.nome}', '${payload.data_nascimento}', '${payload.tipo_sanguineo || ''}');`
-        );
-
         document.getElementById('form-crianca').reset();
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
@@ -616,11 +515,6 @@ async function cadastrarEvento(event) {
         };
 
         const data = await enviarParaGoogle('cadastrarEvento', payload);
-
-        registrarLogSQL(
-            'INSERT Evento',
-            `INSERT INTO eventos (nome_evento, local, data_inicio, data_fim) VALUES ('${payload.nome_evento}', '${payload.local}', '${payload.data_inicio}', '${payload.data_fim}');`
-        );
 
         document.getElementById('form-evento').reset();
         mostrarToast(data.mensagem);
@@ -642,11 +536,6 @@ async function registrarCheckin(event) {
         };
 
         const data = await enviarParaGoogle('registrarCheckin', payload);
-
-        registrarLogSQL(
-            'INSERT Check-in (PRESENTE)',
-            `INSERT INTO presenca_espaco_kids (id_evento, id_crianca, id_responsavel_entrada, status, pulseira_identificacao) VALUES (${payload.id_evento}, ${payload.id_crianca}, ${payload.id_responsavel_entrada}, 'PRESENTE', '${payload.pulseira_identificacao}');`
-        );
 
         document.getElementById('checkin-pulseira').value = '';
         document.getElementById('checkin-obs').value = '';
@@ -673,11 +562,6 @@ async function confirmarCheckout() {
             id_responsavel_saida: idRespSaida,
             observacoes_turno: obsFinal
         });
-
-        registrarLogSQL(
-            'UPDATE Check-out (AUSENTE)',
-            `UPDATE presenca_espaco_kids SET id_responsavel_saida = ${idRespSaida}, data_hora_saida = NOW(), status = 'AUSENTE' WHERE id_presenca = ${idPresenca};`
-        );
 
         fecharModalCheckout();
         mostrarToast(data.mensagem);
