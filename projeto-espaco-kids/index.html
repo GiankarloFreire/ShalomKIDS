@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Espaço Kids - Gestão & Controle (kidsDB)</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- CABEÇALHO -->
+    <header>
+        <div class="header-container">
+            <div class="logo-area">
+                <h1>
+                    <span style="display: inline-flex; align-items: center; gap: 8px;">
+                        <svg class="icon icon-lg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>
+                        Espaço Kids
+                    </span>
+                    <span class="logo-badge">kidsDB v1.0</span>
+                </h1>
+                <p>Sistema Integrado de Controle de Frequência, Segurança e Emergência Infantil</p>
+            </div>
+            <div class="header-actions">
+                <button class="btn btn-laranja btn-sm" onclick="exportarDumpSQL()">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
+                    Exportar Dump SQL
+                </button>
+                <button class="btn btn-outline-light btn-sm" onclick="resetarBancoDados()">
+                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                    Restaurar Dados Iniciais
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- NAVEGAÇÃO POR ABAS -->
+    <nav class="tabs">
+        <div class="tabs-container">
+            <button class="tab-btn active" onclick="mudarAba('frequencia', this)">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>
+                Frequência &amp; Emergência
+            </button>
+            <button class="tab-btn" onclick="mudarAba('responsaveis', this)">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                Responsáveis &amp; Termos
+            </button>
+            <button class="tab-btn" onclick="mudarAba('criancas', this)">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" x2="9.01" y1="9" y2="9"/><line x1="15" x2="15.01" y1="9" y2="9"/></svg>
+                Crianças
+            </button>
+            <button class="tab-btn" onclick="mudarAba('eventos', this)">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+                Eventos
+            </button>
+            <button class="tab-btn" onclick="mudarAba('console', this)">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
+                Console SQL (<span id="sql-count">0</span>)
+            </button>
+        </div>
+    </nav>
+
+    <!-- CONTEÚDO PRINCIPAL -->
+    <main>
+        <!-- INDICADORES RÁPIDOS -->
+        <div class="stat-bar">
+            <div class="stat-card orange">
+                <div class="stat-num" id="stat-presentes">0</div>
+                <div class="stat-label">Crianças Presentes Agora</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-num" id="stat-criancas">0</div>
+                <div class="stat-label">Crianças Cadastradas</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-num" id="stat-responsaveis">0</div>
+                <div class="stat-label">Responsáveis Ativos</div>
+            </div>
+            <div class="stat-card orange">
+                <div class="stat-num" id="stat-eventos">0</div>
+                <div class="stat-label">Eventos Registrados</div>
+            </div>
+        </div>
+
+        <!-- ======================================================================
+             ABA 1: CONTROLE DE FREQUÊNCIA & BUSCA DE EMERGÊNCIA
+             ====================================================================== -->
+        <section id="aba-frequencia" class="tab-content active">
+            
+            <!-- CONSULTA 1: BUSCA RÁPIDA DE EMERGÊNCIA -->
+            <div class="card card-emergencia">
+                <div class="card-header">
+                    <h2 class="card-title" style="color: var(--laranja-hover);">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                        Busca Rápida em Casos de Emergência (CONSULTA 1)
+                    </h2>
+                    <span class="badge badge-laranja">Status = 'PRESENTE'</span>
+                </div>
+                <div class="form-row">
+                    <div class="form-group" style="margin-bottom:0;">
+                        <label for="busca-emergencia">Buscar por Nome da Criança ou Nº da Pulseira (ex: P-102):</label>
+                        <input type="text" id="busca-emergencia" placeholder="Digite o nome ou código da pulseira..." oninput="executarBuscaEmergencia()">
+                    </div>
+                    <div class="form-group" style="margin-bottom:0; display:flex; align-items:flex-end;">
+                        <button class="btn btn-laranja" style="width:100%;" onclick="executarBuscaEmergencia(true)">
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+                            Consultar Emergência SQL
+                        </button>
+                    </div>
+                </div>
+                <div id="resultado-emergencia" class="emergencia-resultado"></div>
+            </div>
+
+            <div class="grid-2">
+                <!-- FORMULÁRIO DE CHECK-IN -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" x2="3" y1="12" y2="12"/></svg>
+                            Realizar Check-in (Entrada)
+                        </h2>
+                        <span class="badge badge-azul">presenca_espaco_kids</span>
+                    </div>
+                    <form id="form-checkin" onsubmit="registrarCheckin(event)">
+                        <div class="form-group">
+                            <label for="checkin-evento">Evento *</label>
+                            <select id="checkin-evento" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="checkin-crianca">Criança *</label>
+                            <select id="checkin-crianca" required onchange="autoSelecionarResponsavelCheckin()"></select>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="checkin-responsavel">Responsável pela Entrada *</label>
+                                <select id="checkin-responsavel" required></select>
+                            </div>
+                            <div class="form-group">
+                                <label for="checkin-pulseira">Pulseira de Identificação *</label>
+                                <input type="text" id="checkin-pulseira" placeholder="Ex: P-105" required>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label for="checkin-obs">Observações do Turno</label>
+                            <input type="text" id="checkin-obs" placeholder="Ex: Trouxe mochila azul e garrafa d'água">
+                        </div>
+                        <button type="submit" class="btn btn-laranja" style="width:100%;">Registrar Entrada no Espaço Kids</button>
+                    </form>
+                </div>
+
+                <!-- RESUMO DO EVENTO SELECIONADO -->
+                <div class="card">
+                    <div class="card-header">
+                        <h2 class="card-title">
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                            Filtro de Frequência por Evento
+                        </h2>
+                        <span class="badge badge-azul">CONSULTA 2</span>
+                    </div>
+                    <div class="form-group">
+                        <label for="filtro-evento-presenca">Selecione o Evento para visualizar presentes:</label>
+                        <select id="filtro-evento-presenca" onchange="renderizarTabelaPresentes(true)"></select>
+                    </div>
+                    <p style="font-size: 0.85rem; color: var(--texto-suave); margin-bottom: 12px;">
+                        Abaixo são exibidas todas as crianças atualmente com status <strong>PRESENTE</strong> no evento selecionado, ordenadas pela entrada mais recente.
+                    </p>
+                    <div style="background: var(--azul-claro); padding: 12px; border-radius: 6px; font-size: 0.85rem; color: var(--azul-escuro);">
+                        <strong>Dica de Segurança:</strong> No momento da retirada (Check-out), confira o documento do responsável autorizado e o número da pulseira antes de confirmar a saída.
+                    </div>
+                </div>
+            </div>
+
+            <!-- LISTA DE CRIANÇAS PRESENTES NO EVENTO -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></svg>
+                        Crianças Presentes no Evento
+                    </h2>
+                    <span class="badge badge-sucesso" id="badge-total-evento">0 presentes</span>
+                </div>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Pulseira</th>
+                                <th>Criança (Idade)</th>
+                                <th>Alertas Médicos</th>
+                                <th>Responsável Entrada</th>
+                                <th>Telefone</th>
+                                <th>Hora Entrada</th>
+                                <th>Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-presentes"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================================
+             ABA 2: RESPONSÁVEIS, E-MAILS (1FN) & TERMOS DE ADESÃO
+             ====================================================================== -->
+        <section id="aba-responsaveis" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>
+                        Cadastro de Responsável &amp; Termo de Adesão
+                    </h2>
+                    <span class="badge badge-azul">1FN: Endereço Composto + E-mails Multivalorados</span>
+                </div>
+                <form id="form-responsavel" onsubmit="cadastrarResponsavel(event)">
+                    <fieldset>
+                        <legend>Dados Pessoais (Tabela: responsaveis)</legend>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="resp-nome">Nome Completo *</label>
+                                <input type="text" id="resp-nome" required placeholder="Ex: Mariana Costa Silva">
+                            </div>
+                            <div class="form-group">
+                                <label for="resp-cpf">CPF (Único) *</label>
+                                <input type="text" id="resp-cpf" required placeholder="000.000.000-00" maxlength="14">
+                            </div>
+                            <div class="form-group">
+                                <label for="resp-telefone">Telefone / WhatsApp *</label>
+                                <input type="text" id="resp-telefone" required placeholder="(11) 99999-9999">
+                            </div>
+                            <div class="form-group">
+                                <label for="resp-parentesco">Parentesco *</label>
+                                <select id="resp-parentesco" required>
+                                    <option value="Mãe">Mãe</option>
+                                    <option value="Pai">Pai</option>
+                                    <option value="Avó/Avô">Avó/Avô</option>
+                                    <option value="Tio/Tia">Tio/Tia</option>
+                                    <option value="Tutor Legal">Tutor Legal</option>
+                                </select>
+                            </div>
+                        </div>
+                    </fieldset>
+
+                    <fieldset>
+                        <legend>Atributo Composto: Endereço Desmembrado (1FN)</legend>
+                        <div class="form-row">
+                            <div class="form-group" style="grid-column: span 2;">
+                                <label for="resp-logradouro">Logradouro (Rua/Av.)</label>
+                                <input type="text" id="resp-logradouro" placeholder="Ex: Av. Paulista">
+                            </div>
+                            <div class="form-group">
+                                <label for="resp-numero">Número</label>
+                                <input type="text" id="resp-numero" placeholder="Ex: 1000">
+                            </div>
+                            <div class="form-group">
+                                <label for="resp-bairro">Bairro</label>
+                                <input type="text" id="resp-bairro" placeholder="Ex: Bela Vista">
+                            </div>
+                        </div>
+                        <div class="form-row">
+                            <div class="form-group">
+                                <label for="resp-cidade">Cidade</label>
+                                <input type="text" id="resp-cidade" placeholder="Ex: São Paulo">
+                            </div>
+                            <div class="form-group">
+                                <label for="resp-uf">UF</label>
+                                <input type="text" id="resp-uf" maxlength="2" placeholder="SP" style="text-transform: uppercase;">
+                            </div>
+                            <div class="form-group">
+                                <label for="resp-cep">CEP</label>
+                                <input type="text" id="resp-cep" maxlength="10" placeholder="00000-000">
+                            </div>
+                        </div>
+                    </fieldset>
+
+                    <div class="grid-2">
+                        <!-- ATRIBUTO MULTIVALORADO: E-MAILS -->
+                        <fieldset>
+                            <legend>Atributo Multivalorado: E-mails (responsaveis_emails)</legend>
+                            <div id="lista-inputs-emails">
+                                <div class="email-item-row">
+                                    <input type="email" class="input-email-resp" placeholder="principal@email.com" required>
+                                </div>
+                            </div>
+                            <button type="button" class="btn btn-outline btn-sm" onclick="adicionarCampoEmail()">+ Adicionar outro e-mail</button>
+                        </fieldset>
+
+                        <!-- TERMO DE ADESÃO -->
+                        <fieldset>
+                            <legend>Termo de Responsabilidade (termos_adesao)</legend>
+                            <div class="form-group">
+                                <label for="termo-tipo">Tipo de Assinatura *</label>
+                                <select id="termo-tipo" onchange="alternarHashTermo()">
+                                    <option value="DIGITAL">DIGITAL (Gera Hash SHA-256 simulado)</option>
+                                    <option value="FISICA">FISICA (Assinatura em papel)</option>
+                                </select>
+                            </div>
+                            <div class="form-group" id="grupo-hash">
+                                <label>Hash da Assinatura Digital (Automático)</label>
+                                <input type="text" id="termo-hash" readonly style="background:#e2e8f0; font-family:monospace; font-size:0.8rem;">
+                            </div>
+                            <div class="form-group" style="display:flex; align-items:center; gap:8px; margin-top:10px;">
+                                <input type="checkbox" id="termo-aceito" required checked style="width:auto;">
+                                <label for="termo-aceito" style="margin:0;">Declaro que o responsável leu e aceitou o termo de adesão *</label>
+                            </div>
+                        </fieldset>
+                    </div>
+
+                    <button type="submit" class="btn btn-azul">Salvar Responsável, E-mails e Termo</button>
+                </form>
+            </div>
+
+            <!-- LISTAGEM DE RESPONSÁVEIS -->
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                        Responsáveis Cadastrados
+                    </h2>
+                </div>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Nome / Parentesco</th>
+                                <th>CPF</th>
+                                <th>Telefone</th>
+                                <th>E-mails (1:N)</th>
+                                <th>Endereço</th>
+                                <th>Termo Adesão</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-responsaveis"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================================
+             ABA 3: CRIANÇAS
+             ====================================================================== -->
+        <section id="aba-criancas" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" x2="19" y1="8" y2="14"/><line x1="22" x2="16" y1="11" y2="11"/></svg>
+                        Cadastro de Criança
+                    </h2>
+                    <span class="badge badge-azul">Tabela: criancas</span>
+                </div>
+                <form id="form-crianca" onsubmit="cadastrarCrianca(event)">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="crianca-responsavel">Responsável Principal *</label>
+                            <select id="crianca-responsavel" required></select>
+                        </div>
+                        <div class="form-group">
+                            <label for="crianca-nome">Nome Completo da Criança *</label>
+                            <input type="text" id="crianca-nome" required placeholder="Ex: Lucas Costa Silva">
+                        </div>
+                        <div class="form-group">
+                            <label for="crianca-nascimento">Data de Nascimento *</label>
+                            <input type="date" id="crianca-nascimento" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="crianca-sangue">Tipo Sanguíneo</label>
+                            <select id="crianca-sangue">
+                                <option value="">Não informado</option>
+                                <option value="A+">A+</option>
+                                <option value="A-">A-</option>
+                                <option value="B+">B+</option>
+                                <option value="B-">B-</option>
+                                <option value="AB+">AB+</option>
+                                <option value="AB-">AB-</option>
+                                <option value="O+">O+</option>
+                                <option value="O-">O-</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="crianca-alergias">Alergias (Importante para Emergência)</label>
+                            <textarea id="crianca-alergias" rows="2" placeholder="Ex: Alergia a amendoim, corante amarelo, dipirona..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="crianca-necessidades">Necessidades Especiais</label>
+                            <textarea id="crianca-necessidades" rows="2" placeholder="Ex: TEA nível 1, intolerância a barulhos altos..."></textarea>
+                        </div>
+                        <div class="form-group">
+                            <label for="crianca-obs">Observações Médicas</label>
+                            <textarea id="crianca-obs" rows="2" placeholder="Ex: Usa bombinha para asma em caso de crise..."></textarea>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-laranja">Cadastrar Criança</button>
+                </form>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
+                        Crianças Cadastradas
+                    </h2>
+                </div>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Nome</th>
+                                <th>Idade (Nasc.)</th>
+                                <th>Tipo Sang.</th>
+                                <th>Responsável Principal</th>
+                                <th>Alergias & Saúde</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-criancas"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================================
+             ABA 4: EVENTOS
+             ====================================================================== -->
+        <section id="aba-eventos" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M10 16h4"/><path d="M12 14v4"/></svg>
+                        Cadastro de Evento
+                    </h2>
+                    <span class="badge badge-azul">Tabela: eventos</span>
+                </div>
+                <form id="form-evento" onsubmit="cadastrarEvento(event)">
+                    <div class="form-row">
+                        <div class="form-group">
+                            <label for="evento-nome">Nome do Evento *</label>
+                            <input type="text" id="evento-nome" required placeholder="Ex: Conferência Família & Fé 2026">
+                        </div>
+                        <div class="form-group">
+                            <label for="evento-local">Local</label>
+                            <input type="text" id="evento-local" placeholder="Ex: Salão Anexo B - Espaço Kids">
+                        </div>
+                        <div class="form-group">
+                            <label for="evento-inicio">Data e Hora de Início *</label>
+                            <input type="datetime-local" id="evento-inicio" required>
+                        </div>
+                        <div class="form-group">
+                            <label for="evento-fim">Data e Hora de Término *</label>
+                            <input type="datetime-local" id="evento-fim" required>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-azul">Criar Evento</button>
+                </form>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/><path d="M16 18h.01"/></svg>
+                        Eventos Cadastrados
+                    </h2>
+                </div>
+                <div class="table-responsive">
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>ID</th>
+                                <th>Nome do Evento</th>
+                                <th>Local</th>
+                                <th>Início</th>
+                                <th>Término</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-eventos"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+
+        <!-- ======================================================================
+             ABA 5: CONSOLE SQL (DIDÁTICO & AUDITORIA)
+             ====================================================================== -->
+        <section id="aba-console" class="tab-content">
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>
+                        Histórico de Comandos SQL Executados (kidsDB)
+                    </h2>
+                    <button class="btn btn-outline btn-sm" onclick="limparConsoleSQL()">
+                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
+                        Limpar Log
+                    </button>
+                </div>
+                <p style="font-size:0.88rem; color: var(--texto-suave); margin-bottom: 12px;">
+                    Cada operação realizada na interface gera abaixo a respectiva instrução SQL compatível com o banco de dados <strong>kidsDB</strong> (MySQL).
+                </p>
+                <div class="sql-console" id="sql-console-log"></div>
+            </div>
+        </section>
+    </main>
+
+    <!-- MODAL DE CHECK-OUT -->
+    <div class="modal-backdrop" id="modal-checkout">
+        <div class="modal-box">
+            <h3 style="color: var(--azul-primario); margin-bottom: 10px; display: flex; align-items: center; gap: 8px;">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg>
+                Confirmar Check-out (Saída)
+            </h3>
+            <p id="checkout-info-crianca" style="font-size: 0.92rem; margin-bottom: 14px; background: var(--azul-claro); padding: 10px; border-radius: 6px;"></p>
+            <input type="hidden" id="checkout-id-presenca">
+            <div class="form-group">
+                <label for="checkout-responsavel">Responsável que está retirando a criança (id_responsavel_saida) *</label>
+                <select id="checkout-responsavel"></select>
+            </div>
+            <div class="form-group">
+                <label for="checkout-obs">Observações de Saída (Opcional)</label>
+                <input type="text" id="checkout-obs" placeholder="Ex: Retirada sem intercorrências, pulseira conferida.">
+            </div>
+            <div style="display:flex; gap:10px; justify-content: flex-end; margin-top: 16px;">
+                <button type="button" class="btn btn-outline" onclick="fecharModalCheckout()">Cancelar</button>
+                <button type="button" class="btn btn-laranja" onclick="confirmarCheckout()">Confirmar Saída (AUSENTE)</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CONTAINER DE NOTIFICAÇÕES -->
+    <div class="toast-container" id="toast-container"></div>
+
+    <script src="script.js"></script>
+</body>
+</html>
