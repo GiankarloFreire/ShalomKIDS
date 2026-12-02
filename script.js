@@ -1,4 +1,4 @@
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxOm11UQtoFhE1tq_47XJSIkYw_VlgaMaAnW_rWd1UwQwBQpraCacoqOOkVGsXJVwy8NQ/exec';
+const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyB_me4Bzl2UDbIUOH2LdGM70mfg_6Dckt7F5JbhQNQbN3GqLJeff-q_U0zZAZmOS6wQw/exec';
 
 let db = {
     responsaveis: [],
