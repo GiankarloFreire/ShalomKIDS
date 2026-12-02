@@ -1,4 +1,4 @@
-const APPS_SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbxOm11UQtoFhE1tq_47XJSIkYw_VlgaMaAnW_rWd1UwQwBQpraCacoqOOkVGsXJVwy8NQ/exec';
+const API_URL = 'http://localhost:3000/api';
 
 let db = {
     responsaveis: [],
@@ -43,17 +43,16 @@ function mostrarToast(mensagem) {
 function escaparHTML(texto) {
     if (texto === null || texto === undefined) return '';
     return String(texto)
-        .replace(/&/g, '&')
-        .replace(/</g, '<')
-        .replace(/>/g, '>')
-        .replace(/"/g, '"')
-        .replace(/'/g, ''');
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
 }
 
 function calcularIdade(dataNascimento) {
     if (!dataNascimento) return '-';
-    const dataLimpa = String(dataNascimento).split('T')[0];
-    const nasc = new Date(dataLimpa + 'T00:00:00');
+    const nasc = new Date(dataNascimento + 'T00:00:00');
     if (isNaN(nasc.getTime())) return '-';
     const hoje = new Date();
     let idade = hoje.getFullYear() - nasc.getFullYear();
@@ -116,60 +115,33 @@ function limparConsoleSQL() {
 }
 
 // ============================================================================
-// COMUNICAÇÃO COM O GOOGLE APPS SCRIPT (GOOGLE SHEETS)
+// CARREGAMENTO DE DADOS DO MYSQL
 // ============================================================================
-async function chamarAppsScriptPost(action, payload) {
-    // Usa text/plain para evitar preflight CORS bloqueado pelo Google Apps Script
-    const res = await fetch(APPS_SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action, payload })
-    });
-    if (!res.ok) {
-        throw new Error(`Falha HTTP ${res.status}`);
-    }
-    return await res.json();
-}
-
 async function carregarBancoDoServidor() {
     try {
-        const url = `${APPS_SCRIPT_URL}?action=dados&_t=${Date.now()}`;
-        const res = await fetch(url);
-        if (!res.ok) throw new Error('Resposta inválida do Google Apps Script');
-        const data = await res.json();
-        if (data.erro) throw new Error(data.erro);
-
-        db = {
-            responsaveis: data.responsaveis || [],
-            responsaveis_emails: data.responsaveis_emails || [],
-            termos_adesao: data.termos_adesao || [],
-            criancas: data.criancas || [],
-            eventos: data.eventos || [],
-            presenca_espaco_kids: data.presenca_espaco_kids || []
-        };
-
+        const res = await fetch(`${API_URL}/dados`);
+        if (!res.ok) throw new Error('Resposta inválida do servidor');
+        db = await res.json();
+        // Normaliza formato de datas vindas do MySQL para compatibilidade com a interface
         db.criancas.forEach(c => {
-            if (c.data_nascimento) {
-                c.data_nascimento = String(c.data_nascimento).split('T')[0];
-            }
+            if (c.data_nascimento) c.data_nascimento = c.data_nascimento.split('T')[0];
         });
-
         atualizarTudo();
     } catch (erro) {
-        console.error('Erro ao conectar ao Google Apps Script:', erro);
-        mostrarToast('Erro ao carregar dados da planilha no Google Drive.');
+        console.error('Erro ao conectar ao servidor Node.js:', erro);
+        mostrarToast('Erro ao conectar com o servidor Node.js!');
         atualizarTudo();
     }
 }
 
 async function resetarBancoDados() {
     await carregarBancoDoServidor();
-    mostrarToast('Dados recarregados da planilha kidsDB.');
+    mostrarToast('Dados recarregados do banco kidsDB.');
 }
 
 function exportarDumpSQL() {
     const linhas = [
-        '-- Dump SQL gerado pela interface Espaço Kids (kidsDB / Google Sheets)',
+        '-- Dump SQL gerado pela interface Espaço Kids (kidsDB)',
         `-- Data: ${new Date().toLocaleString('pt-BR')}`,
         'USE kidsDB;',
         ''
@@ -222,7 +194,7 @@ function atualizarTudo() {
 }
 
 function atualizarEstatisticas() {
-    const presentes = db.presenca_espaco_kids.filter(p => String(p.status).toUpperCase() === 'PRESENTE').length;
+    const presentes = db.presenca_espaco_kids.filter(p => p.status === 'PRESENTE').length;
     document.getElementById('stat-presentes').textContent = presentes;
     document.getElementById('stat-criancas').textContent = db.criancas.length;
     document.getElementById('stat-responsaveis').textContent = db.responsaveis.length;
@@ -257,11 +229,11 @@ function atualizarSelects() {
 }
 
 function autoSelecionarResponsavelCheckin() {
-    const idCrianca = document.getElementById('checkin-crianca')?.value;
+    const idCrianca = parseInt(document.getElementById('checkin-crianca')?.value);
     const selectResp = document.getElementById('checkin-responsavel');
     if (!idCrianca || !selectResp) return;
 
-    const crianca = db.criancas.find(c => String(c.id_crianca) === String(idCrianca));
+    const crianca = db.criancas.find(c => c.id_crianca === idCrianca);
     if (crianca && crianca.id_responsavel_principal) {
         selectResp.value = crianca.id_responsavel_principal;
     }
@@ -273,7 +245,7 @@ function renderizarTabelaPresentes(logarSQL = false) {
     const selectEvento = document.getElementById('filtro-evento-presenca');
     if (!tbody || !selectEvento) return;
 
-    const idEvento = selectEvento.value;
+    const idEvento = parseInt(selectEvento.value);
     if (!idEvento) {
         tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--texto-suave);">Selecione ou cadastre um evento para visualizar as crianças presentes.</td></tr>';
         if (badge) badge.textContent = '0 presentes';
@@ -281,7 +253,7 @@ function renderizarTabelaPresentes(logarSQL = false) {
     }
 
     const presentes = db.presenca_espaco_kids
-        .filter(p => String(p.id_evento) === String(idEvento) && String(p.status).toUpperCase() === 'PRESENTE')
+        .filter(p => p.id_evento === idEvento && p.status === 'PRESENTE')
         .sort((a, b) => new Date(b.data_hora_entrada) - new Date(a.data_hora_entrada));
 
     if (badge) {
@@ -301,8 +273,8 @@ function renderizarTabelaPresentes(logarSQL = false) {
     }
 
     tbody.innerHTML = presentes.map(p => {
-        const crianca = db.criancas.find(c => String(c.id_crianca) === String(p.id_crianca)) || {};
-        const resp = db.responsaveis.find(r => String(r.id_responsavel) === String(p.id_responsavel_entrada)) || {};
+        const crianca = db.criancas.find(c => c.id_crianca === p.id_crianca) || {};
+        const resp = db.responsaveis.find(r => r.id_responsavel === p.id_responsavel_entrada) || {};
         const alertas = [crianca.alergias, crianca.necessidades_especiais].filter(Boolean).join(' | ');
 
         return `
@@ -313,7 +285,7 @@ function renderizarTabelaPresentes(logarSQL = false) {
                 <td>${escaparHTML(resp.nome || '-')}</td>
                 <td>${escaparHTML(resp.telefone || '-')}</td>
                 <td>${formatarDataHora(p.data_hora_entrada)}</td>
-                <td><button type="button" class="btn btn-outline btn-sm" onclick="abrirModalCheckout('${escaparHTML(p.id_presenca)}')">Check-out</button></td>
+                <td><button type="button" class="btn btn-outline btn-sm" onclick="abrirModalCheckout(${p.id_presenca})">Check-out</button></td>
             </tr>
         `;
     }).join('');
@@ -330,10 +302,10 @@ function renderizarTabelaResponsaveis() {
 
     tbody.innerHTML = db.responsaveis.map(r => {
         const emails = db.responsaveis_emails
-            .filter(e => String(e.id_responsavel) === String(r.id_responsavel))
+            .filter(e => e.id_responsavel === r.id_responsavel)
             .map(e => escaparHTML(e.email))
             .join('<br>');
-        const termo = db.termos_adesao.find(t => String(t.id_responsavel) === String(r.id_responsavel));
+        const termo = db.termos_adesao.find(t => t.id_responsavel === r.id_responsavel);
         const endereco = [r.logradouro, r.numero, r.bairro, r.cidade, r.uf].filter(Boolean).join(', ');
 
         return `
@@ -360,7 +332,7 @@ function renderizarTabelaCriancas() {
     }
 
     tbody.innerHTML = db.criancas.map(c => {
-        const resp = db.responsaveis.find(r => String(r.id_responsavel) === String(c.id_responsavel_principal));
+        const resp = db.responsaveis.find(r => r.id_responsavel === c.id_responsavel_principal);
         const saude = [c.alergias, c.necessidades_especiais, c.observacoes_medicas].filter(Boolean).join(' | ');
 
         return `
@@ -419,18 +391,18 @@ async function executarBuscaEmergencia(logarSQL = false) {
 
     let resultados = [];
     try {
-        const res = await fetch(`${APPS_SCRIPT_URL}?action=emergencia&termo=${encodeURIComponent(termo)}&_t=${Date.now()}`);
+        const res = await fetch(`${API_URL}/emergencia?termo=${encodeURIComponent(termo)}`);
         if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data)) resultados = data;
+            resultados = await res.json();
         }
     } catch {
+        // Fallback local caso o servidor não responda
         const t = termo.toLowerCase();
         resultados = db.presenca_espaco_kids
-            .filter(p => String(p.status).toUpperCase() === 'PRESENTE')
+            .filter(p => p.status === 'PRESENTE')
             .map(p => {
-                const c = db.criancas.find(x => String(x.id_crianca) === String(p.id_crianca)) || {};
-                const r = db.responsaveis.find(x => String(x.id_responsavel) === String(c.id_responsavel_principal)) || {};
+                const c = db.criancas.find(x => x.id_crianca === p.id_crianca) || {};
+                const r = db.responsaveis.find(x => x.id_responsavel === c.id_responsavel_principal) || {};
                 return {
                     nome_crianca: c.nome,
                     idade: calcularIdade(c.data_nascimento),
@@ -504,13 +476,13 @@ function alternarHashTermo() {
 }
 
 function abrirModalCheckout(idPresenca) {
-    const presenca = db.presenca_espaco_kids.find(p => String(p.id_presenca) === String(idPresenca));
+    const presenca = db.presenca_espaco_kids.find(p => p.id_presenca === idPresenca);
     if (!presenca) return;
 
-    const crianca = db.criancas.find(c => String(c.id_crianca) === String(presenca.id_crianca)) || {};
+    const crianca = db.criancas.find(c => c.id_crianca === presenca.id_crianca) || {};
     document.getElementById('checkout-id-presenca').value = idPresenca;
     document.getElementById('checkout-info-crianca').innerHTML =
-        `<strong>Criança:</strong> ${escaparHTML(crianca.nome || '-')} • <strong>Pulseira:</strong> ${escaparHTML(presenca.pulseira_identificacao || '-')}`;
+        `<strong>Criança:</strong> ${escaparHTML(crianca.nome || '-')} &bull; <strong>Pulseira:</strong> ${escaparHTML(presenca.pulseira_identificacao || '-')}`;
     document.getElementById('checkout-responsavel').value = crianca.id_responsavel_principal || '';
     document.getElementById('checkout-obs').value = '';
     document.getElementById('modal-checkout').classList.add('open');
@@ -521,167 +493,171 @@ function fecharModalCheckout() {
 }
 
 // ============================================================================
-// OPERAÇÕES CRUD VIA GOOGLE APPS SCRIPT
+// OPERAÇÕES CRUD COM A API NODE.JS / MYSQL
 // ============================================================================
 async function cadastrarResponsavel(event) {
     event.preventDefault();
-    try {
-        const cpf = document.getElementById('resp-cpf').value.trim();
-        const emails = Array.from(document.querySelectorAll('.input-email-resp')).map(i => i.value.trim()).filter(Boolean);
-        const tipo_assinatura = document.getElementById('termo-tipo').value;
-        const hash_assinatura_digital = tipo_assinatura === 'DIGITAL' ? (document.getElementById('termo-hash').value || gerarHashSimulado(cpf)) : null;
+    const cpf = document.getElementById('resp-cpf').value.trim();
+    const emails = Array.from(document.querySelectorAll('.input-email-resp')).map(i => i.value.trim()).filter(Boolean);
+    const tipo_assinatura = document.getElementById('termo-tipo').value;
+    const hash_assinatura_digital = tipo_assinatura === 'DIGITAL' ? (document.getElementById('termo-hash').value || gerarHashSimulado(cpf)) : null;
 
-        const payload = {
-            nome: document.getElementById('resp-nome').value.trim(),
-            cpf,
-            telefone: document.getElementById('resp-telefone').value.trim(),
-            parentesco: document.getElementById('resp-parentesco').value,
-            logradouro: document.getElementById('resp-logradouro').value.trim(),
-            numero: document.getElementById('resp-numero').value.trim(),
-            bairro: document.getElementById('resp-bairro').value.trim(),
-            cidade: document.getElementById('resp-cidade').value.trim(),
-            uf: document.getElementById('resp-uf').value.trim().toUpperCase(),
-            cep: document.getElementById('resp-cep').value.trim(),
-            emails,
-            tipo_assinatura,
-            hash_assinatura_digital,
-            termo_aceito: document.getElementById('termo-aceito').checked
-        };
+    const payload = {
+        nome: document.getElementById('resp-nome').value.trim(),
+        cpf,
+        telefone: document.getElementById('resp-telefone').value.trim(),
+        parentesco: document.getElementById('resp-parentesco').value,
+        logradouro: document.getElementById('resp-logradouro').value.trim(),
+        numero: document.getElementById('resp-numero').value.trim(),
+        bairro: document.getElementById('resp-bairro').value.trim(),
+        cidade: document.getElementById('resp-cidade').value.trim(),
+        uf: document.getElementById('resp-uf').value.trim().toUpperCase(),
+        cep: document.getElementById('resp-cep').value.trim(),
+        emails,
+        tipo_assinatura,
+        hash_assinatura_digital,
+        termo_aceito: document.getElementById('termo-aceito').checked
+    };
 
-        const data = await chamarAppsScriptPost('cadastrarResponsavel', payload);
-        if (data.erro) return mostrarToast(data.erro);
+    const res = await fetch(`${API_URL}/responsaveis`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await res.json();
 
-        registrarLogSQL(
-            'INSERT Responsável + E-mails + Termo',
-            `INSERT INTO responsaveis (nome, cpf, telefone, parentesco) VALUES ('${payload.nome}', '${payload.cpf}', '${payload.telefone}', '${payload.parentesco}');`
-        );
+    if (!res.ok) return mostrarToast(data.erro);
 
-        document.getElementById('form-responsavel').reset();
-        alternarHashTermo();
-        mostrarToast(data.mensagem);
-        await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao salvar responsável no Google Sheets.');
-    }
+    registrarLogSQL(
+        'INSERT Responsável + E-mails + Termo',
+        `INSERT INTO responsaveis (nome, cpf, telefone, parentesco) VALUES ('${payload.nome}', '${payload.cpf}', '${payload.telefone}', '${payload.parentesco}');`
+    );
+
+    document.getElementById('form-responsavel').reset();
+    alternarHashTermo();
+    mostrarToast(data.mensagem);
+    await carregarBancoDoServidor();
 }
 
 async function cadastrarCrianca(event) {
     event.preventDefault();
-    try {
-        const payload = {
-            id_responsavel_principal: parseInt(document.getElementById('crianca-responsavel').value, 10),
-            nome: document.getElementById('crianca-nome').value.trim(),
-            data_nascimento: document.getElementById('crianca-nascimento').value,
-            tipo_sanguineo: document.getElementById('crianca-sangue').value,
-            alergias: document.getElementById('crianca-alergias').value.trim(),
-            necessidades_especiais: document.getElementById('crianca-necessidades').value.trim(),
-            observacoes_medicas: document.getElementById('crianca-obs').value.trim()
-        };
+    const payload = {
+        id_responsavel_principal: parseInt(document.getElementById('crianca-responsavel').value),
+        nome: document.getElementById('crianca-nome').value.trim(),
+        data_nascimento: document.getElementById('crianca-nascimento').value,
+        tipo_sanguineo: document.getElementById('crianca-sangue').value,
+        alergias: document.getElementById('crianca-alergias').value.trim(),
+        necessidades_especiais: document.getElementById('crianca-necessidades').value.trim(),
+        observacoes_medicas: document.getElementById('crianca-obs').value.trim()
+    };
 
-        const data = await chamarAppsScriptPost('cadastrarCrianca', payload);
-        if (data.erro) return mostrarToast(data.erro);
+    const res = await fetch(`${API_URL}/criancas`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await res.json();
 
-        registrarLogSQL(
-            'INSERT Criança',
-            `INSERT INTO criancas (id_responsavel_principal, nome, data_nascimento, tipo_sanguineo) VALUES (${payload.id_responsavel_principal}, '${payload.nome}', '${payload.data_nascimento}', '${payload.tipo_sanguineo || ''}');`
-        );
+    if (!res.ok) return mostrarToast(data.erro);
 
-        document.getElementById('form-crianca').reset();
-        mostrarToast(data.mensagem);
-        await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao salvar criança no Google Sheets.');
-    }
+    registrarLogSQL(
+        'INSERT Criança',
+        `INSERT INTO criancas (id_responsavel_principal, nome, data_nascimento, tipo_sanguineo) VALUES (${payload.id_responsavel_principal}, '${payload.nome}', '${payload.data_nascimento}', '${payload.tipo_sanguineo || ''}');`
+    );
+
+    document.getElementById('form-crianca').reset();
+    mostrarToast(data.mensagem);
+    await carregarBancoDoServidor();
 }
 
 async function cadastrarEvento(event) {
     event.preventDefault();
-    try {
-        const payload = {
-            nome_evento: document.getElementById('evento-nome').value.trim(),
-            local: document.getElementById('evento-local').value.trim(),
-            data_inicio: document.getElementById('evento-inicio').value,
-            data_fim: document.getElementById('evento-fim').value
-        };
+    const payload = {
+        nome_evento: document.getElementById('evento-nome').value.trim(),
+        local: document.getElementById('evento-local').value.trim(),
+        data_inicio: document.getElementById('evento-inicio').value,
+        data_fim: document.getElementById('evento-fim').value
+    };
 
-        const data = await chamarAppsScriptPost('cadastrarEvento', payload);
-        if (data.erro) return mostrarToast(data.erro);
+    const res = await fetch(`${API_URL}/eventos`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await res.json();
 
-        registrarLogSQL(
-            'INSERT Evento',
-            `INSERT INTO eventos (nome_evento, local, data_inicio, data_fim) VALUES ('${payload.nome_evento}', '${payload.local}', '${payload.data_inicio}', '${payload.data_fim}');`
-        );
+    if (!res.ok) return mostrarToast(data.erro);
 
-        document.getElementById('form-evento').reset();
-        mostrarToast(data.mensagem);
-        await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao criar evento no Google Sheets.');
-    }
+    registrarLogSQL(
+        'INSERT Evento',
+        `INSERT INTO eventos (nome_evento, local, data_inicio, data_fim) VALUES ('${payload.nome_evento}', '${payload.local}', '${payload.data_inicio}', '${payload.data_fim}');`
+    );
+
+    document.getElementById('form-evento').reset();
+    mostrarToast(data.mensagem);
+    await carregarBancoDoServidor();
 }
 
 async function registrarCheckin(event) {
     event.preventDefault();
-    try {
-        const payload = {
-            id_evento: parseInt(document.getElementById('checkin-evento').value, 10),
-            id_crianca: parseInt(document.getElementById('checkin-crianca').value, 10),
-            id_responsavel_entrada: parseInt(document.getElementById('checkin-responsavel').value, 10),
-            pulseira_identificacao: document.getElementById('checkin-pulseira').value.trim().toUpperCase(),
-            observacoes_turno: document.getElementById('checkin-obs').value.trim()
-        };
+    const payload = {
+        id_evento: parseInt(document.getElementById('checkin-evento').value),
+        id_crianca: parseInt(document.getElementById('checkin-crianca').value),
+        id_responsavel_entrada: parseInt(document.getElementById('checkin-responsavel').value),
+        pulseira_identificacao: document.getElementById('checkin-pulseira').value.trim().toUpperCase(),
+        observacoes_turno: document.getElementById('checkin-obs').value.trim()
+    };
 
-        const data = await chamarAppsScriptPost('registrarCheckin', payload);
-        if (data.erro) return mostrarToast(data.erro);
+    const res = await fetch(`${API_URL}/checkin`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+    });
+    const data = await res.json();
 
-        registrarLogSQL(
-            'INSERT Check-in (PRESENTE)',
-            `INSERT INTO presenca_espaco_kids (id_evento, id_crianca, id_responsavel_entrada, status, pulseira_identificacao) VALUES (${payload.id_evento}, ${payload.id_crianca}, ${payload.id_responsavel_entrada}, 'PRESENTE', '${payload.pulseira_identificacao}');`
-        );
+    if (!res.ok) return mostrarToast(data.erro);
 
-        document.getElementById('checkin-pulseira').value = '';
-        document.getElementById('checkin-obs').value = '';
-        mostrarToast(data.mensagem);
-        await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao registrar check-in no Google Sheets.');
-    }
+    registrarLogSQL(
+        'INSERT Check-in (PRESENTE)',
+        `INSERT INTO presenca_espaco_kids (id_evento, id_crianca, id_responsavel_entrada, status, pulseira_identificacao) VALUES (${payload.id_evento}, ${payload.id_crianca}, ${payload.id_responsavel_entrada}, 'PRESENTE', '${payload.pulseira_identificacao}');`
+    );
+
+    document.getElementById('checkin-pulseira').value = '';
+    document.getElementById('checkin-obs').value = '';
+    mostrarToast(data.mensagem);
+    await carregarBancoDoServidor();
 }
 
 async function confirmarCheckout() {
-    try {
-        const idPresenca = parseInt(document.getElementById('checkout-id-presenca').value, 10);
-        const idRespSaida = parseInt(document.getElementById('checkout-responsavel').value, 10);
-        const obsSaida = document.getElementById('checkout-obs').value.trim();
+    const idPresenca = parseInt(document.getElementById('checkout-id-presenca').value);
+    const idRespSaida = parseInt(document.getElementById('checkout-responsavel').value);
+    const obsSaida = document.getElementById('checkout-obs').value.trim();
 
-        const presenca = db.presenca_espaco_kids.find(p => String(p.id_presenca) === String(idPresenca));
-        const obsFinal = obsSaida
-            ? (presenca?.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
-            : (presenca?.observacoes_turno || '');
+    const presenca = db.presenca_espaco_kids.find(p => p.id_presenca === idPresenca);
+    const obsFinal = obsSaida
+        ? (presenca.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
+        : presenca.observacoes_turno;
 
-        const data = await chamarAppsScriptPost('confirmarCheckout', {
-            id_presenca: idPresenca,
+    const res = await fetch(`${API_URL}/checkout/${idPresenca}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
             id_responsavel_saida: idRespSaida,
             observacoes_turno: obsFinal
-        });
-        if (data.erro) return mostrarToast(data.erro);
+        })
+    });
+    const data = await res.json();
 
-        registrarLogSQL(
-            'UPDATE Check-out (AUSENTE)',
-            `UPDATE presenca_espaco_kids SET id_responsavel_saida = ${idRespSaida}, data_hora_saida = NOW(), status = 'AUSENTE' WHERE id_presenca = ${idPresenca};`
-        );
+    if (!res.ok) return mostrarToast(data.erro);
 
-        fecharModalCheckout();
-        mostrarToast(data.mensagem);
-        await carregarBancoDoServidor();
-    } catch (erro) {
-        console.error(erro);
-        mostrarToast('Erro ao registrar check-out no Google Sheets.');
-    }
+    registrarLogSQL(
+        'UPDATE Check-out (AUSENTE)',
+        `UPDATE presenca_espaco_kids SET id_responsavel_saida = ${idRespSaida}, data_hora_saida = NOW(), status = 'AUSENTE' WHERE id_presenca = ${idPresenca};`
+    );
+
+    fecharModalCheckout();
+    mostrarToast(data.mensagem);
+    await carregarBancoDoServidor();
 }
 
 // Inicialização da página
