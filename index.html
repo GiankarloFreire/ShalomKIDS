@@ -21,16 +21,6 @@
                 </h1>
                 <p>Sistema Integrado de Controle de Frequência, Segurança e Emergência Infantil</p>
             </div>
-            <div class="header-actions">
-                <button class="btn btn-laranja btn-sm" onclick="exportarDumpSQL()">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" x2="12" y1="15" y2="3"/></svg>
-                    Exportar Dump SQL
-                </button>
-                <button class="btn btn-outline-light btn-sm" onclick="resetarBancoDados()">
-                    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-                    Restaurar Dados Iniciais
-                </button>
-            </div>
         </div>
     </header>
 
@@ -52,10 +42,6 @@
             <button class="tab-btn" onclick="mudarAba('eventos', this)">
                 <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
                 Eventos
-            </button>
-            <button class="tab-btn" onclick="mudarAba('console', this)">
-                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/></svg>
-                Console SQL (<span id="sql-count">0</span>)
             </button>
         </div>
     </nav>
@@ -87,12 +73,12 @@
              ====================================================================== -->
         <section id="aba-frequencia" class="tab-content active">
             
-            <!-- CONSULTA 1: BUSCA RÁPIDA DE EMERGÊNCIA -->
+            <!-- BUSCA RÁPIDA DE EMERGÊNCIA -->
             <div class="card card-emergencia">
                 <div class="card-header">
                     <h2 class="card-title" style="color: var(--laranja-hover);">
                         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
-                        Busca Rápida em Casos de Emergência (CONSULTA 1)
+                        Busca Rápida em Casos de Emergência
                     </h2>
                     <span class="badge badge-laranja">Status = 'PRESENTE'</span>
                 </div>
@@ -102,9 +88,9 @@
                         <input type="text" id="busca-emergencia" placeholder="Digite o nome ou código da pulseira..." oninput="executarBuscaEmergencia()">
                     </div>
                     <div class="form-group" style="margin-bottom:0; display:flex; align-items:flex-end;">
-                        <button class="btn btn-laranja" style="width:100%;" onclick="executarBuscaEmergencia(true)">
+                        <button class="btn btn-laranja" style="width:100%;" onclick="executarBuscaEmergencia()">
                             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-                            Consultar Emergência SQL
+                            Consultar Emergência
                         </button>
                     </div>
                 </div>
@@ -155,11 +141,11 @@
                             <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
                             Filtro de Frequência por Evento
                         </h2>
-                        <span class="badge badge-azul">CONSULTA 2</span>
+                        <span class="badge badge-azul">Frequência</span>
                     </div>
                     <div class="form-group">
                         <label for="filtro-evento-presenca">Selecione o Evento para visualizar presentes:</label>
-                        <select id="filtro-evento-presenca" onchange="renderizarTabelaPresentes(true)"></select>
+                        <select id="filtro-evento-presenca" onchange="renderizarTabelaPresentes()"></select>
                     </div>
                     <p style="font-size: 0.85rem; color: var(--texto-suave); margin-bottom: 12px;">
                         Abaixo são exibidas todas as crianças atualmente com status <strong>PRESENTE</strong> no evento selecionado, ordenadas pela entrada mais recente.
@@ -410,7 +396,7 @@
                                 <th>Idade (Nasc.)</th>
                                 <th>Tipo Sang.</th>
                                 <th>Responsável Principal</th>
-                                <th>Alergias & Saúde</th>
+                                <th>Alergias &amp; Saúde</th>
                             </tr>
                         </thead>
                         <tbody id="tbody-criancas"></tbody>
@@ -475,28 +461,6 @@
                         <tbody id="tbody-eventos"></tbody>
                     </table>
                 </div>
-            </div>
-        </section>
-
-        <!-- ======================================================================
-             ABA 5: CONSOLE SQL (DIDÁTICO & AUDITORIA)
-             ====================================================================== -->
-        <section id="aba-console" class="tab-content">
-            <div class="card">
-                <div class="card-header">
-                    <h2 class="card-title">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></svg>
-                        Histórico de Comandos SQL Executados (kidsDB)
-                    </h2>
-                    <button class="btn btn-outline btn-sm" onclick="limparConsoleSQL()">
-                        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>
-                        Limpar Log
-                    </button>
-                </div>
-                <p style="font-size:0.88rem; color: var(--texto-suave); margin-bottom: 12px;">
-                    Cada operação realizada na interface gera abaixo a respectiva instrução SQL compatível com o banco de dados <strong>kidsDB</strong> (MySQL).
-                </p>
-                <div class="sql-console" id="sql-console-log"></div>
             </div>
         </section>
     </main>
