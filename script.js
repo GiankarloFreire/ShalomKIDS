@@ -1,3 +1,4 @@
+// COLE AQUI A URL DO SEU APP DA WEB DO GOOGLE APPS SCRIPT (termina com /exec)
 const API_URL = 'https://script.google.com/macros/s/AKfycbyB_me4Bzl2UDbIUOH2LdGM70mfg_6Dckt7F5JbhQNQbN3GqLJeff-q_U0zZAZmOS6wQw/exec';
 
 let db = {
@@ -11,15 +12,15 @@ let db = {
 
 let sqlCount = 0;
 
-// Função auxiliar que envia os dados para o Google Apps Script sem erro de CORS
-async function enviarParaGoogle(acao, dados) {
+// Envia no formato exato { action, payload } que o seu Apps Script espera
+async function enviarParaGoogle(action, payload) {
     const res = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ acao, ...dados })
+        body: JSON.stringify({ action, payload })
     });
     const data = await res.json();
-    if (data.erro) throw new Error(data.erro);
+    if (data.erro || data.error) throw new Error(data.erro || data.error);
     return data;
 }
 
@@ -131,11 +132,10 @@ function limparConsoleSQL() {
 // ============================================================================
 async function carregarBancoDoServidor() {
     try {
-        const res = await fetch(`${API_URL}?acao=dados`);
+        const res = await fetch(`${API_URL}?action=dados`);
         if (!res.ok) throw new Error('Resposta inválida do Google Apps Script');
         const dadosRecebidos = await res.json();
 
-        // Converte IDs vindos da planilha para números para evitar falhas nas comparações (===)
         db.responsaveis = (dadosRecebidos.responsaveis || []).map(r => ({
             ...r,
             id_responsavel: Number(r.id_responsavel),
@@ -641,7 +641,7 @@ async function registrarCheckin(event) {
             observacoes_turno: document.getElementById('checkin-obs').value.trim()
         };
 
-        const data = await enviarParaGoogle('checkin', payload);
+        const data = await enviarParaGoogle('registrarCheckin', payload);
 
         registrarLogSQL(
             'INSERT Check-in (PRESENTE)',
@@ -668,7 +668,7 @@ async function confirmarCheckout() {
             ? (presenca.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
             : presenca.observacoes_turno;
 
-        const data = await enviarParaGoogle('checkout', {
+        const data = await enviarParaGoogle('confirmarCheckout', {
             id_presenca: idPresenca,
             id_responsavel_saida: idRespSaida,
             observacoes_turno: obsFinal
