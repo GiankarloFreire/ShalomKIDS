@@ -1,5 +1,15 @@
-const API_URL = 'http://localhost:3000/api';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxOm11UQtoFhE1tq_47XJSIkYw_VlgaMaAnW_rWd1UwQwBQpraCacoqOOkVGsXJVwy8NQ/exec';
 
+async function enviarParaGoogle(acao, dados) {
+    const res = await fetch(API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ acao, ...dados })
+    });
+    const data = await res.json();
+    if (data.erro) throw new Error(data.erro);
+    return data;
+}
 let db = {
     responsaveis: [],
     responsaveis_emails: [],
@@ -119,7 +129,7 @@ function limparConsoleSQL() {
 // ============================================================================
 async function carregarBancoDoServidor() {
     try {
-        const res = await fetch(`${API_URL}/dados`);
+        const res = await fetch(${API_URL}?acao=dados);
         if (!res.ok) throw new Error('Resposta inválida do servidor');
         db = await res.json();
         // Normaliza formato de datas vindas do MySQL para compatibilidade com a interface
@@ -519,10 +529,7 @@ async function cadastrarResponsavel(event) {
         termo_aceito: document.getElementById('termo-aceito').checked
     };
 
-    const res = await fetch(`${API_URL}/responsaveis`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+    const data = await enviarParaGoogle('cadastrarResponsavel', payload);
     });
     const data = await res.json();
 
@@ -551,10 +558,7 @@ async function cadastrarCrianca(event) {
         observacoes_medicas: document.getElementById('crianca-obs').value.trim()
     };
 
-    const res = await fetch(`${API_URL}/criancas`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+    const data = await enviarParaGoogle('cadastrarCrianca', payload);
     });
     const data = await res.json();
 
@@ -579,10 +583,7 @@ async function cadastrarEvento(event) {
         data_fim: document.getElementById('evento-fim').value
     };
 
-    const res = await fetch(`${API_URL}/eventos`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+    const data = await enviarParaGoogle('cadastrarEvento', payload);
     });
     const data = await res.json();
 
@@ -608,10 +609,7 @@ async function registrarCheckin(event) {
         observacoes_turno: document.getElementById('checkin-obs').value.trim()
     };
 
-    const res = await fetch(`${API_URL}/checkin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+    const data = await enviarParaGoogle('checkin', payload);
     });
     const data = await res.json();
 
@@ -638,12 +636,7 @@ async function confirmarCheckout() {
         ? (presenca.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
         : presenca.observacoes_turno;
 
-    const res = await fetch(`${API_URL}/checkout/${idPresenca}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            id_responsavel_saida: idRespSaida,
-            observacoes_turno: obsFinal
+    const data = await enviarParaGoogle('checkout', payload);
         })
     });
     const data = await res.json();
