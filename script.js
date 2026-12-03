@@ -22,6 +22,32 @@ async function enviarParaGoogle(action, payload) {
 }
 
 // ============================================================================
+// CAPTURA DE IP DA MÁQUINA NO MOMENTO DA ASSINATURA DO TERMO
+// ============================================================================
+async function obterIPMaquina() {
+    const servicos = [
+        'https://api.ipify.org?format=json',
+        'https://api64.ipify.org?format=json'
+    ];
+
+    for (const url of servicos) {
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 3000);
+            const res = await fetch(url, { signal: controller.signal });
+            clearTimeout(timer);
+            if (res.ok) {
+                const json = await res.json();
+                if (json && json.ip) return String(json.ip).trim();
+            }
+        } catch (e) {
+            // Tenta o próximo serviço caso ocorra timeout ou bloqueio de rede
+        }
+    }
+    return 'Não identificado';
+}
+
+// ============================================================================
 // NAVEGAÇÃO POR ABAS, MODAIS E NOTIFICAÇÕES
 // ============================================================================
 function mudarAba(abaId, botaoEl) {
@@ -162,7 +188,8 @@ async function carregarBancoDoServidor() {
         db.termos_adesao = (dadosRecebidos.termos_adesao || []).map(t => ({
             ...t,
             id_termo: Number(t.id_termo),
-            id_responsavel: Number(t.id_responsavel)
+            id_responsavel: Number(t.id_responsavel),
+            ip_assinatura: t.ip_assinatura || ''
         }));
 
         db.criancas = (dadosRecebidos.criancas || []).map(c => ({
@@ -315,6 +342,7 @@ function renderizarTabelaResponsaveis() {
             .join('<br>');
         const termo = db.termos_adesao.find(t => Number(t.id_responsavel) === Number(r.id_responsavel));
         const endereco = [r.logradouro, r.numero, r.bairro, r.cidade, r.uf].filter(Boolean).join(', ');
+        const infoIP = termo && termo.ip_assinatura ? `<br><small style="color: var(--texto-suave); font-family: monospace;">IP: ${escaparHTML(termo.ip_assinatura)}</small>` : '';
 
         return `
             <tr>
@@ -324,7 +352,7 @@ function renderizarTabelaResponsaveis() {
                 <td>${escaparHTML(r.telefone)}</td>
                 <td>${emails || '-'}</td>
                 <td>${escaparHTML(endereco || '-')}</td>
-                <td>${termo ? `<span class="badge badge-sucesso">${escaparHTML(termo.tipo_assinatura)}</span>` : '<span class="badge badge-alerta">Pendente</span>'}</td>
+                <td>${termo ? `<span class="badge badge-sucesso">${escaparHTML(termo.tipo_assinatura)}</span>${infoIP}` : '<span class="badge badge-alerta">Pendente</span>'}</td>
             </tr>
         `;
     }).join('');
@@ -495,7 +523,11 @@ function fecharModalCheckout() {
 async function cadastrarResponsavel(event) {
     event.preventDefault();
     const btnSubmit = event.target.querySelector('button[type="submit"]');
-    if (btnSubmit) btnSubmit.disabled = true;
+    const textoOriginalBtn = btnSubmit ? btnSubmit.textContent : '';
+    if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = 'Registrando assinatura e salvando...';
+    }
 
     try {
         const nomeDigitado = document.getElementById('resp-nome').value.trim();
@@ -515,6 +547,9 @@ async function cadastrarResponsavel(event) {
             return;
         }
 
+        // Captura o IP da máquina no momento da confirmação do termo
+        const ipMaquina = await obterIPMaquina();
+
         const emails = Array.from(document.querySelectorAll('.input-email-resp')).map(i => i.value.trim()).filter(Boolean);
         const tipo_assinatura = document.getElementById('termo-tipo').value;
         const hash_assinatura_digital = tipo_assinatura === 'DIGITAL' ? (document.getElementById('termo-hash').value || gerarHashSimulado(cpf)) : null;
@@ -533,19 +568,23 @@ async function cadastrarResponsavel(event) {
             emails,
             tipo_assinatura,
             hash_assinatura_digital,
-            termo_aceito: document.getElementById('termo-aceito').checked
+            termo_aceito: document.getElementById('termo-aceito').checked,
+            ip_assinatura: ipMaquina
         };
 
         const data = await enviarParaGoogle('cadastrarResponsavel', payload);
 
         document.getElementById('form-responsavel').reset();
         alternarHashTermo();
-        mostrarToast(data.mensagem);
+        mostrarToast(`${data.mensagem} (IP: ${ipMaquina})`);
         await carregarBancoDoServidor();
     } catch (err) {
         exibirAlertaBloqueio(err.message, 'Cadastro Não Permitido');
     } finally {
-        if (btnSubmit) btnSubmit.disabled = false;
+        if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = textoOriginalBtn;
+        }
     }
 }
 
