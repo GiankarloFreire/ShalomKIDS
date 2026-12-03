@@ -1,5 +1,5 @@
 // COLE AQUI A URL DO SEU APP DA WEB DO GOOGLE APPS SCRIPT (termina com /exec)
-const API_URL = 'https://script.google.com/macros/s/AKfycbyB_me4Bzl2UDbIUOH2LdGM70mfg_6Dckt7F5JbhQNQbN3GqLJeff-q_U0zZAZmOS6wQw/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbxOm11UQtoFhE1tq_47XJSIkYw_VlgaMaAnW_rWd1UwQwBQpraCacoqOOkVGsXJVwy8NQ/exec';
 
 let db = {
     responsaveis: [],
@@ -33,18 +33,22 @@ function mudarAba(abaId, botaoEl) {
     if (botaoEl) botaoEl.classList.add('active');
 }
 
-function mostrarToast(mensagem) {
+function mostrarToast(mensagem, tipo = 'info') {
     const container = document.getElementById('toast-container');
     if (!container) return;
 
     const toast = document.createElement('div');
     toast.className = 'toast';
+    if (tipo === 'erro') {
+        toast.style.borderLeftColor = 'var(--vermelho-alerta)';
+        toast.style.backgroundColor = '#7f1d1d';
+    }
     toast.textContent = mensagem;
     container.appendChild(toast);
 
     setTimeout(() => {
         toast.remove();
-    }, 3500);
+    }, 4000);
 }
 
 // ============================================================================
@@ -150,7 +154,7 @@ async function carregarBancoDoServidor() {
         atualizarTudo();
     } catch (erro) {
         console.error('Erro ao conectar ao Google Sheets:', erro);
-        mostrarToast('Erro ao conectar com o Google Sheets! Verifique a API_URL.');
+        mostrarToast('Erro ao conectar com o Google Sheets! Verifique a API_URL.', 'erro');
         atualizarTudo();
     }
 }
@@ -453,6 +457,9 @@ function fecharModalCheckout() {
 // ============================================================================
 async function cadastrarResponsavel(event) {
     event.preventDefault();
+    const btnSubmit = event.target.querySelector('button[type="submit"]');
+    if (btnSubmit) btnSubmit.disabled = true;
+
     try {
         const cpf = document.getElementById('resp-cpf').value.trim();
         const emails = Array.from(document.querySelectorAll('.input-email-resp')).map(i => i.value.trim()).filter(Boolean);
@@ -483,12 +490,17 @@ async function cadastrarResponsavel(event) {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        mostrarToast(err.message);
+        mostrarToast(err.message, 'erro');
+    } finally {
+        if (btnSubmit) btnSubmit.disabled = false;
     }
 }
 
 async function cadastrarCrianca(event) {
     event.preventDefault();
+    const btnSubmit = event.target.querySelector('button[type="submit"]');
+    if (btnSubmit) btnSubmit.disabled = true;
+
     try {
         const payload = {
             id_responsavel_principal: parseInt(document.getElementById('crianca-responsavel').value),
@@ -507,12 +519,17 @@ async function cadastrarCrianca(event) {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        mostrarToast(err.message);
+        mostrarToast(err.message, 'erro');
+    } finally {
+        if (btnSubmit) btnSubmit.disabled = false;
     }
 }
 
 async function cadastrarEvento(event) {
     event.preventDefault();
+    const btnSubmit = event.target.querySelector('button[type="submit"]');
+    if (btnSubmit) btnSubmit.disabled = true;
+
     try {
         const payload = {
             nome_evento: document.getElementById('evento-nome').value.trim(),
@@ -527,16 +544,38 @@ async function cadastrarEvento(event) {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        mostrarToast(err.message);
+        mostrarToast(err.message, 'erro');
+    } finally {
+        if (btnSubmit) btnSubmit.disabled = false;
     }
 }
 
 async function registrarCheckin(event) {
     event.preventDefault();
+    const btnSubmit = event.target.querySelector('button[type="submit"]');
+    if (btnSubmit) btnSubmit.disabled = true;
+
     try {
+        const idEvento = parseInt(document.getElementById('checkin-evento').value);
+        const idCrianca = parseInt(document.getElementById('checkin-crianca').value);
+
+        // Validação imediata: impede check-in simultâneo em mais de um evento
+        const presencaAtiva = db.presenca_espaco_kids.find(
+            p => p.id_crianca === idCrianca && String(p.status).toUpperCase() === 'PRESENTE'
+        );
+
+        if (presencaAtiva) {
+            if (presencaAtiva.id_evento === idEvento) {
+                mostrarToast('Esta criança já está com status PRESENTE neste evento!', 'erro');
+            } else {
+                mostrarToast('A criança ainda está presente em outro evento.', 'erro');
+            }
+            return;
+        }
+
         const payload = {
-            id_evento: parseInt(document.getElementById('checkin-evento').value),
-            id_crianca: parseInt(document.getElementById('checkin-crianca').value),
+            id_evento: idEvento,
+            id_crianca: idCrianca,
             id_responsavel_entrada: parseInt(document.getElementById('checkin-responsavel').value),
             pulseira_identificacao: document.getElementById('checkin-pulseira').value.trim().toUpperCase(),
             observacoes_turno: document.getElementById('checkin-obs').value.trim()
@@ -549,7 +588,9 @@ async function registrarCheckin(event) {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        mostrarToast(err.message);
+        mostrarToast(err.message, 'erro');
+    } finally {
+        if (btnSubmit) btnSubmit.disabled = false;
     }
 }
 
@@ -574,7 +615,7 @@ async function confirmarCheckout() {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        mostrarToast(err.message);
+        mostrarToast(err.message, 'erro');
     }
 }
 
