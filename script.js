@@ -51,11 +51,18 @@ function mostrarToast(mensagem, tipo = 'info') {
     }, 4500);
 }
 
-function exibirAlertaBloqueio(mensagem) {
+function exibirAlertaBloqueio(mensagem, titulo = 'Ação Não Permitida') {
     mostrarToast(mensagem, 'erro');
     const modal = document.getElementById('modal-alerta');
     const texto = document.getElementById('modal-alerta-texto');
+    const tituloEl = modal?.querySelector('h3');
     if (modal && texto) {
+        if (tituloEl) {
+            const svg = tituloEl.querySelector('svg');
+            tituloEl.innerHTML = '';
+            if (svg) tituloEl.appendChild(svg);
+            tituloEl.appendChild(document.createTextNode(' ' + titulo));
+        }
         texto.textContent = mensagem;
         modal.classList.add('open');
     } else {
@@ -68,8 +75,21 @@ function fecharModalAlerta() {
 }
 
 // ============================================================================
-// UTILITÁRIOS DE FORMATAÇÃO E HASH
+// UTILITÁRIOS DE FORMATAÇÃO, NORMALIZAÇÃO E HASH
 // ============================================================================
+function normalizarTexto(texto) {
+    return String(texto || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+}
+
+function normalizarCPF(cpf) {
+    return String(cpf || '').replace(/\D/g, '');
+}
+
 function escaparHTML(texto) {
     if (texto === null || texto === undefined) return '';
     return String(texto)
@@ -478,13 +498,29 @@ async function cadastrarResponsavel(event) {
     if (btnSubmit) btnSubmit.disabled = true;
 
     try {
+        const nomeDigitado = document.getElementById('resp-nome').value.trim();
         const cpf = document.getElementById('resp-cpf').value.trim();
+        const cpfDigitos = normalizarCPF(cpf);
+        const nomeNorm = normalizarTexto(nomeDigitado);
+
+        // Verifica duplicidade localmente antes de enviar ao Google Sheets
+        const respDuplicado = db.responsaveis.find(r => {
+            const cpfExistente = normalizarCPF(r.cpf);
+            const nomeExistente = normalizarTexto(r.nome);
+            return (cpfDigitos && cpfExistente === cpfDigitos) || (nomeNorm && nomeExistente === nomeNorm);
+        });
+
+        if (respDuplicado) {
+            exibirAlertaBloqueio('Este responsável já está cadastrado no sistema.', 'Cadastro Duplicado');
+            return;
+        }
+
         const emails = Array.from(document.querySelectorAll('.input-email-resp')).map(i => i.value.trim()).filter(Boolean);
         const tipo_assinatura = document.getElementById('termo-tipo').value;
         const hash_assinatura_digital = tipo_assinatura === 'DIGITAL' ? (document.getElementById('termo-hash').value || gerarHashSimulado(cpf)) : null;
 
         const payload = {
-            nome: document.getElementById('resp-nome').value.trim(),
+            nome: nomeDigitado,
             cpf,
             telefone: document.getElementById('resp-telefone').value.trim(),
             parentesco: document.getElementById('resp-parentesco').value,
@@ -507,7 +543,7 @@ async function cadastrarResponsavel(event) {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        mostrarToast(err.message, 'erro');
+        exibirAlertaBloqueio(err.message, 'Cadastro Não Permitido');
     } finally {
         if (btnSubmit) btnSubmit.disabled = false;
     }
@@ -519,10 +555,28 @@ async function cadastrarCrianca(event) {
     if (btnSubmit) btnSubmit.disabled = true;
 
     try {
+        const idResp = Number(document.getElementById('crianca-responsavel').value);
+        const nomeDigitado = document.getElementById('crianca-nome').value.trim();
+        const dataNasc = document.getElementById('crianca-nascimento').value;
+        const nomeNorm = normalizarTexto(nomeDigitado);
+
+        // Verifica duplicidade localmente antes de enviar ao Google Sheets
+        const criancaDuplicada = db.criancas.find(c => {
+            const nomeExistente = normalizarTexto(c.nome);
+            const nascExistente = String(c.data_nascimento || '').trim();
+            const idRespExistente = Number(c.id_responsavel_principal);
+            return nomeNorm && nomeExistente === nomeNorm && (nascExistente === dataNasc || idRespExistente === idResp);
+        });
+
+        if (criancaDuplicada) {
+            exibirAlertaBloqueio('Esta criança já está cadastrada no sistema.', 'Cadastro Duplicado');
+            return;
+        }
+
         const payload = {
-            id_responsavel_principal: Number(document.getElementById('crianca-responsavel').value),
-            nome: document.getElementById('crianca-nome').value.trim(),
-            data_nascimento: document.getElementById('crianca-nascimento').value,
+            id_responsavel_principal: idResp,
+            nome: nomeDigitado,
+            data_nascimento: dataNasc,
             tipo_sanguineo: document.getElementById('crianca-sangue').value,
             shalom: document.getElementById('crianca-shalom').value,
             alergias: document.getElementById('crianca-alergias').value.trim(),
@@ -536,7 +590,7 @@ async function cadastrarCrianca(event) {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        mostrarToast(err.message, 'erro');
+        exibirAlertaBloqueio(err.message, 'Cadastro Não Permitido');
     } finally {
         if (btnSubmit) btnSubmit.disabled = false;
     }
@@ -583,11 +637,11 @@ async function registrarCheckin(event) {
 
         if (presencaAtiva) {
             if (Number(presencaAtiva.id_evento) === idEvento) {
-                exibirAlertaBloqueio('Esta criança já está presente neste evento.');
+                exibirAlertaBloqueio('Esta criança já está presente neste evento.', 'Check-in Não Permitido');
             } else {
                 const eventoAtivo = db.eventos.find(ev => Number(ev.id_evento) === Number(presencaAtiva.id_evento));
                 const nomeEvento = eventoAtivo ? ` (${eventoAtivo.nome_evento})` : '';
-                exibirAlertaBloqueio(`A criança ainda está presente em outro evento${nomeEvento}.`);
+                exibirAlertaBloqueio(`A criança ainda está presente em outro evento${nomeEvento}.`, 'Check-in Não Permitido');
             }
             return;
         }
@@ -607,7 +661,7 @@ async function registrarCheckin(event) {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        exibirAlertaBloqueio(err.message);
+        exibirAlertaBloqueio(err.message, 'Check-in Não Permitido');
     } finally {
         if (btnSubmit) btnSubmit.disabled = false;
     }
