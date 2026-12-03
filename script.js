@@ -22,7 +22,7 @@ async function enviarParaGoogle(action, payload) {
 }
 
 // ============================================================================
-// NAVEGAÇÃO POR ABAS E NOTIFICAÇÕES
+// NAVEGAÇÃO POR ABAS, MODAIS E NOTIFICAÇÕES
 // ============================================================================
 function mudarAba(abaId, botaoEl) {
     document.querySelectorAll('.tab-content').forEach(sec => sec.classList.remove('active'));
@@ -48,7 +48,23 @@ function mostrarToast(mensagem, tipo = 'info') {
 
     setTimeout(() => {
         toast.remove();
-    }, 4000);
+    }, 4500);
+}
+
+function exibirAlertaBloqueio(mensagem) {
+    mostrarToast(mensagem, 'erro');
+    const modal = document.getElementById('modal-alerta');
+    const texto = document.getElementById('modal-alerta-texto');
+    if (modal && texto) {
+        texto.textContent = mensagem;
+        modal.classList.add('open');
+    } else {
+        alert(mensagem);
+    }
+}
+
+function fecharModalAlerta() {
+    document.getElementById('modal-alerta')?.classList.remove('open');
 }
 
 // ============================================================================
@@ -102,11 +118,11 @@ function gerarHashSimulado(base = '') {
 }
 
 // ============================================================================
-// CARREGAMENTO DE DADOS DO GOOGLE SHEETS
+// CARREGAMENTO DE DADOS DO GOOGLE SHEETS (COM ANTI-CACHE)
 // ============================================================================
 async function carregarBancoDoServidor() {
     try {
-        const res = await fetch(`${API_URL}?action=dados`);
+        const res = await fetch(`${API_URL}?action=dados&_t=${Date.now()}`);
         if (!res.ok) throw new Error('Resposta inválida do Google Apps Script');
         const dadosRecebidos = await res.json();
 
@@ -148,7 +164,8 @@ async function carregarBancoDoServidor() {
             id_evento: Number(p.id_evento),
             id_crianca: Number(p.id_crianca),
             id_responsavel_entrada: Number(p.id_responsavel_entrada),
-            id_responsavel_saida: p.id_responsavel_saida ? Number(p.id_responsavel_saida) : null
+            id_responsavel_saida: p.id_responsavel_saida ? Number(p.id_responsavel_saida) : null,
+            status: String(p.status || '').trim().toUpperCase()
         }));
 
         atualizarTudo();
@@ -207,11 +224,11 @@ function atualizarSelects() {
 }
 
 function autoSelecionarResponsavelCheckin() {
-    const idCrianca = parseInt(document.getElementById('checkin-crianca')?.value);
+    const idCrianca = Number(document.getElementById('checkin-crianca')?.value);
     const selectResp = document.getElementById('checkin-responsavel');
     if (!idCrianca || !selectResp) return;
 
-    const crianca = db.criancas.find(c => c.id_crianca === idCrianca);
+    const crianca = db.criancas.find(c => Number(c.id_crianca) === idCrianca);
     if (crianca && crianca.id_responsavel_principal) {
         selectResp.value = crianca.id_responsavel_principal;
     }
@@ -223,7 +240,7 @@ function renderizarTabelaPresentes() {
     const selectEvento = document.getElementById('filtro-evento-presenca');
     if (!tbody || !selectEvento) return;
 
-    const idEvento = parseInt(selectEvento.value);
+    const idEvento = Number(selectEvento.value);
     if (!idEvento) {
         tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--texto-suave);">Selecione ou cadastre um evento para visualizar as crianças presentes.</td></tr>';
         if (badge) badge.textContent = '0 presentes';
@@ -231,7 +248,7 @@ function renderizarTabelaPresentes() {
     }
 
     const presentes = db.presenca_espaco_kids
-        .filter(p => p.id_evento === idEvento && p.status === 'PRESENTE')
+        .filter(p => Number(p.id_evento) === idEvento && p.status === 'PRESENTE')
         .sort((a, b) => new Date(b.data_hora_entrada) - new Date(a.data_hora_entrada));
 
     if (badge) {
@@ -244,8 +261,8 @@ function renderizarTabelaPresentes() {
     }
 
     tbody.innerHTML = presentes.map(p => {
-        const crianca = db.criancas.find(c => c.id_crianca === p.id_crianca) || {};
-        const resp = db.responsaveis.find(r => r.id_responsavel === p.id_responsavel_entrada) || {};
+        const crianca = db.criancas.find(c => Number(c.id_crianca) === Number(p.id_crianca)) || {};
+        const resp = db.responsaveis.find(r => Number(r.id_responsavel) === Number(p.id_responsavel_entrada)) || {};
         const alertas = [crianca.alergias, crianca.necessidades_especiais].filter(Boolean).join(' | ');
 
         return `
@@ -273,10 +290,10 @@ function renderizarTabelaResponsaveis() {
 
     tbody.innerHTML = db.responsaveis.map(r => {
         const emails = db.responsaveis_emails
-            .filter(e => e.id_responsavel === r.id_responsavel)
+            .filter(e => Number(e.id_responsavel) === Number(r.id_responsavel))
             .map(e => escaparHTML(e.email))
             .join('<br>');
-        const termo = db.termos_adesao.find(t => t.id_responsavel === r.id_responsavel);
+        const termo = db.termos_adesao.find(t => Number(t.id_responsavel) === Number(r.id_responsavel));
         const endereco = [r.logradouro, r.numero, r.bairro, r.cidade, r.uf].filter(Boolean).join(', ');
 
         return `
@@ -303,7 +320,7 @@ function renderizarTabelaCriancas() {
     }
 
     tbody.innerHTML = db.criancas.map(c => {
-        const resp = db.responsaveis.find(r => r.id_responsavel === c.id_responsavel_principal);
+        const resp = db.responsaveis.find(r => Number(r.id_responsavel) === Number(c.id_responsavel_principal));
         const saude = [c.alergias, c.necessidades_especiais, c.observacoes_medicas].filter(Boolean).join(' | ');
         const ehShalom = c.shalom === 'É do Shalom';
         const badgeShalom = ehShalom
@@ -362,8 +379,8 @@ function executarBuscaEmergencia() {
     const resultados = db.presenca_espaco_kids
         .filter(p => p.status === 'PRESENTE')
         .map(p => {
-            const c = db.criancas.find(x => x.id_crianca === p.id_crianca) || {};
-            const r = db.responsaveis.find(x => x.id_responsavel === c.id_responsavel_principal) || {};
+            const c = db.criancas.find(x => Number(x.id_crianca) === Number(p.id_crianca)) || {};
+            const r = db.responsaveis.find(x => Number(x.id_responsavel) === Number(c.id_responsavel_principal)) || {};
             return {
                 nome_crianca: c.nome,
                 idade: calcularIdade(c.data_nascimento),
@@ -436,10 +453,10 @@ function alternarHashTermo() {
 }
 
 function abrirModalCheckout(idPresenca) {
-    const presenca = db.presenca_espaco_kids.find(p => p.id_presenca === idPresenca);
+    const presenca = db.presenca_espaco_kids.find(p => Number(p.id_presenca) === Number(idPresenca));
     if (!presenca) return;
 
-    const crianca = db.criancas.find(c => c.id_crianca === presenca.id_crianca) || {};
+    const crianca = db.criancas.find(c => Number(c.id_crianca) === Number(presenca.id_crianca)) || {};
     document.getElementById('checkout-id-presenca').value = idPresenca;
     document.getElementById('checkout-info-crianca').innerHTML =
         `<strong>Criança:</strong> ${escaparHTML(crianca.nome || '-')} &bull; <strong>Pulseira:</strong> ${escaparHTML(presenca.pulseira_identificacao || '-')}`;
@@ -503,7 +520,7 @@ async function cadastrarCrianca(event) {
 
     try {
         const payload = {
-            id_responsavel_principal: parseInt(document.getElementById('crianca-responsavel').value),
+            id_responsavel_principal: Number(document.getElementById('crianca-responsavel').value),
             nome: document.getElementById('crianca-nome').value.trim(),
             data_nascimento: document.getElementById('crianca-nascimento').value,
             tipo_sanguineo: document.getElementById('crianca-sangue').value,
@@ -556,19 +573,21 @@ async function registrarCheckin(event) {
     if (btnSubmit) btnSubmit.disabled = true;
 
     try {
-        const idEvento = parseInt(document.getElementById('checkin-evento').value);
-        const idCrianca = parseInt(document.getElementById('checkin-crianca').value);
+        const idEvento = Number(document.getElementById('checkin-evento').value);
+        const idCrianca = Number(document.getElementById('checkin-crianca').value);
 
-        // Validação imediata: impede check-in simultâneo em mais de um evento
+        // Verifica localmente antes de enviar ao Google Sheets
         const presencaAtiva = db.presenca_espaco_kids.find(
-            p => p.id_crianca === idCrianca && String(p.status).toUpperCase() === 'PRESENTE'
+            p => Number(p.id_crianca) === idCrianca && String(p.status).trim().toUpperCase() === 'PRESENTE'
         );
 
         if (presencaAtiva) {
-            if (presencaAtiva.id_evento === idEvento) {
-                mostrarToast('Esta criança já está com status PRESENTE neste evento!', 'erro');
+            if (Number(presencaAtiva.id_evento) === idEvento) {
+                exibirAlertaBloqueio('Esta criança já está presente neste evento.');
             } else {
-                mostrarToast('A criança ainda está presente em outro evento.', 'erro');
+                const eventoAtivo = db.eventos.find(ev => Number(ev.id_evento) === Number(presencaAtiva.id_evento));
+                const nomeEvento = eventoAtivo ? ` (${eventoAtivo.nome_evento})` : '';
+                exibirAlertaBloqueio(`A criança ainda está presente em outro evento${nomeEvento}.`);
             }
             return;
         }
@@ -576,7 +595,7 @@ async function registrarCheckin(event) {
         const payload = {
             id_evento: idEvento,
             id_crianca: idCrianca,
-            id_responsavel_entrada: parseInt(document.getElementById('checkin-responsavel').value),
+            id_responsavel_entrada: Number(document.getElementById('checkin-responsavel').value),
             pulseira_identificacao: document.getElementById('checkin-pulseira').value.trim().toUpperCase(),
             observacoes_turno: document.getElementById('checkin-obs').value.trim()
         };
@@ -588,7 +607,7 @@ async function registrarCheckin(event) {
         mostrarToast(data.mensagem);
         await carregarBancoDoServidor();
     } catch (err) {
-        mostrarToast(err.message, 'erro');
+        exibirAlertaBloqueio(err.message);
     } finally {
         if (btnSubmit) btnSubmit.disabled = false;
     }
@@ -596,11 +615,11 @@ async function registrarCheckin(event) {
 
 async function confirmarCheckout() {
     try {
-        const idPresenca = parseInt(document.getElementById('checkout-id-presenca').value);
-        const idRespSaida = parseInt(document.getElementById('checkout-responsavel').value);
+        const idPresenca = Number(document.getElementById('checkout-id-presenca').value);
+        const idRespSaida = Number(document.getElementById('checkout-responsavel').value);
         const obsSaida = document.getElementById('checkout-obs').value.trim();
 
-        const presenca = db.presenca_espaco_kids.find(p => p.id_presenca === idPresenca);
+        const presenca = db.presenca_espaco_kids.find(p => Number(p.id_presenca) === idPresenca);
         const obsFinal = obsSaida
             ? (presenca.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
             : presenca.observacoes_turno;
