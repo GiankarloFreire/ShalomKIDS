@@ -3,13 +3,12 @@ CREATE DATABASE kidsDB;
 USE kidsDB;
 
 -- 1. TABELA DE RESPONSÁVEIS
--- 1FN (Atributo Composto): Endereço desmembrado em partes atômicas.
 CREATE TABLE responsaveis (
     id_responsavel INT AUTO_INCREMENT PRIMARY KEY,
     nome VARCHAR(100) NOT NULL,
     cpf VARCHAR(14) NOT NULL UNIQUE,
     telefone VARCHAR(20) NOT NULL,
-    parentesco VARCHAR(30) NOT NULL, -- Ex: Pai, Mãe, Tio, Avô, Tutor
+    parentesco VARCHAR(30) NOT NULL,
     
     -- Campos do Atributo Composto (Endereço)
     logradouro VARCHAR(150),
@@ -23,7 +22,6 @@ CREATE TABLE responsaveis (
 );
 
 -- 1.1. TABELA DE E-MAILS DOS RESPONSÁVEIS
--- 1FN (Atributo Multivalorado): Um responsável pode ter 1 ou N e-mails cadastrados.
 CREATE TABLE responsaveis_emails (
     id_email INT AUTO_INCREMENT PRIMARY KEY,
     id_responsavel INT NOT NULL,
@@ -31,8 +29,7 @@ CREATE TABLE responsaveis_emails (
     FOREIGN KEY (id_responsavel) REFERENCES responsaveis(id_responsavel) ON DELETE CASCADE
 );
 
--- 2. TABELA DE TERMOS DE RESPONSABILIDADE
---OBS: essa área é apenas para registrar que o termo foi assinado fisicamente, e assim regisitrar data e hora para que o documento impresso possa ser localizado facilmente.
+-- 2. TABELA DE TERMOS DE RESPONSABILIDADE (Atualizada com ip_assinatura)
 CREATE TABLE termos_adesao (
     id_termo INT AUTO_INCREMENT PRIMARY KEY,
     id_responsavel INT NOT NULL,
@@ -40,10 +37,11 @@ CREATE TABLE termos_adesao (
     hash_assinatura_digital VARCHAR(255), 
     termo_aceito BOOLEAN NOT NULL DEFAULT FALSE,
     data_assinatura TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    ip_assinatura VARCHAR(45) DEFAULT 'Não identificado',
     FOREIGN KEY (id_responsavel) REFERENCES responsaveis(id_responsavel) ON DELETE CASCADE
 );
 
--- 3. TABELA DE CRIANÇAS
+-- 3. TABELA DE CRIANÇAS (Atualizada com campo shalom)
 CREATE TABLE criancas (
     id_crianca INT AUTO_INCREMENT PRIMARY KEY,
     id_responsavel_principal INT NOT NULL,
@@ -53,6 +51,7 @@ CREATE TABLE criancas (
     alergias TEXT,
     necessidades_especiais TEXT,
     observacoes_medicas TEXT,
+    shalom VARCHAR(50) DEFAULT 'Não é do Shalom',
     criado_em TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (id_responsavel_principal) REFERENCES responsaveis(id_responsavel)
 );
@@ -88,33 +87,3 @@ CREATE TABLE presenca_espaco_kids (
 CREATE INDEX idx_responsaveis_cpf ON responsaveis(cpf);
 CREATE INDEX idx_criancas_nome ON criancas(nome);
 CREATE INDEX idx_presenca_status ON presenca_espaco_kids(status, id_evento);
-
--- CONSULTA 1: Busca rápida em casos de emergência
-SELECT 
-    c.nome AS nome_crianca,
-    TIMESTAMPDIFF(YEAR, c.data_nascimento, CURDATE()) AS idade,
-    c.alergias,
-    c.necessidades_especiais,
-    c.observacoes_medicas,
-    r.nome AS nome_responsavel,
-    r.telefone,
-    p.pulseira_identificacao
-FROM presenca_espaco_kids p
-JOIN criancas c ON p.id_crianca = c.id_crianca
-JOIN responsaveis r ON c.id_responsavel_principal = r.id_responsavel
-WHERE (c.nome LIKE '%NomeDaCrianca%' OR p.pulseira_identificacao = 'P-102')
-  AND p.status = 'PRESENTE';
-
--- CONSULTA 2: Lista de crianças presentes no evento
-SELECT 
-    c.nome AS crianca,
-    r.nome AS responsavel,
-    r.telefone,
-    p.pulseira_identificacao,
-    p.data_hora_entrada
-FROM presenca_espaco_kids p
-JOIN criancas c ON p.id_crianca = c.id_crianca
-JOIN responsaveis r ON c.id_responsavel_principal = r.id_responsavel
-WHERE p.id_evento = 1 
-  AND p.status = 'PRESENTE'
-ORDER BY p.data_hora_entrada DESC;
