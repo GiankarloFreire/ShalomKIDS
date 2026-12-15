@@ -19,6 +19,22 @@ const pool = mysql.createPool({
 });
 
 // ============================================================================
+// FUNÇÕES AUXILIARES DE NORMALIZAÇÃO (MESMA LÓGICA DO CODIGO.GS)
+// ============================================================================
+function normalizarTexto(texto) {
+    return String(texto || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+}
+
+function normalizarCPF(cpf) {
+    return String(cpf || '').replace(/\D/g, '');
+}
+
+// ============================================================================
 // 1. ROTA PARA CARREGAR TODOS OS DADOS INICIAIS DA INTERFACE
 // ============================================================================
 app.get('/api/dados', async (req, res) => {
@@ -45,7 +61,7 @@ app.get('/api/dados', async (req, res) => {
 });
 
 // ============================================================================
-// 2. CADASTRAR RESPONSÁVEL + E-MAILS (1FN) + TERMO DE ADESÃO (TRANSAÇÃO)
+// 2. CADASTRAR RESPONSÁVEL + E-MAILS (1FN) + TERMO DE ADESÃO + IP
 // ============================================================================
 app.post('/api/responsaveis', async (req, res) => {
     const conn = await pool.getConnection();
@@ -55,41 +71,75 @@ app.post('/api/responsaveis', async (req, res) => {
         const {
             nome, cpf, telefone, parentesco,
             logradouro, numero, bairro, cidade, uf, cep,
-            emails, tipo_assinatura, hash_assinatura_digital, termo_aceito
+            emails, tipo_assinatura, hash_assinatura_digital, termo_aceito,
+            ip_assinatura
         } = req.body;
+
+        const cpfLimpo = String(cpf || '').trim();
+        const cpfDigitos = normalizarCPF(cpfLimpo);
+        const nomeNorm = normalizarTexto(nome);
+
+        // Verifica duplicidade por CPF (apenas dígitos) ou Nome Normalizado
+        const [responsaveisExistentes] = await conn.query('SELECT id_responsavel, nome, cpf FROM responsaveis');
+        const duplicado = responsaveisExistentes.find(r => {
+            const cpfExistente = normalizarCPF(r.cpf);
+            const nomeExistente = normalizarTexto(r.nome);
+            return (cpfDigitos && cpfExistente === cpfDigitos) || (nomeNorm && nomeExistente === nomeNorm);
+        });
+
+        if (duplicado) {
+            await conn.rollback();
+            return res.status(400).json({ erro: 'Este responsável já está cadastrado no sistema.' });
+        }
 
         // 1. Inserir Responsável
         const [resultResp] = await conn.query(
             `INSERT INTO responsaveis (nome, cpf, telefone, parentesco, logradouro, numero, bairro, cidade, uf, cep)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-            [nome, cpf, telefone, parentesco, logradouro || null, numero || null, bairro || null, cidade || null, uf || null, cep || null]
+            [
+                String(nome || '').trim(),
+                cpfLimpo,
+                telefone,
+                parentesco,
+                logradouro || '',
+                numero || '',
+                bairro || '',
+                cidade || '',
+                uf || '',
+                cep || ''
+            ]
         );
         const id_responsavel = resultResp.insertId;
 
-        // 2. Inserir E-mails (1FN)
+        // 2. Inserir E-mails (1FN) ignorando vazios
         if (Array.isArray(emails)) {
             for (const email of emails) {
+                if (!email || !String(email).trim()) continue;
                 await conn.query(
                     'INSERT INTO responsaveis_emails (id_responsavel, email) VALUES (?, ?)',
-                    [id_responsavel, email]
+                    [id_responsavel, String(email).trim()]
                 );
             }
         }
 
-        // 3. Inserir Termo de Adesão
+        // 3. Captura IP enviado pelo front-end ou extrai da requisição HTTP
+        const ipReal = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
+        const ipFinal = String(ip_assinatura || ipReal || 'Não identificado').trim();
+
+        // 4. Inserir Termo de Adesão com IP
         await conn.query(
-            `INSERT INTO termos_adesao (id_responsavel, tipo_assinatura, hash_assinatura_digital, termo_aceito)
-             VALUES (?, ?, ?, ?)`,
-            [id_responsavel, tipo_assinatura, hash_assinatura_digital || null, termo_aceito ? 1 : 0]
+            `INSERT INTO termos_adesao (id_responsavel, tipo_assinatura, hash_assinatura_digital, termo_aceito, ip_assinatura)
+             VALUES (?, ?, ?, ?, ?)`,
+            [id_responsavel, tipo_assinatura, hash_assinatura_digital || '', termo_aceito ? 1 : 0, ipFinal]
         );
 
         await conn.commit();
-        res.status(201).json({ mensagem: 'Responsável, e-mails e termo salvos no MySQL!', id_responsavel });
+        res.status(201).json({ mensagem: 'Responsável, e-mails, termo e IP salvos no MySQL!', id_responsavel });
     } catch (erro) {
         await conn.rollback();
         console.error(erro);
         if (erro.code === 'ER_DUP_ENTRY') {
-            return res.status(400).json({ erro: 'Já existe um responsável cadastrado com este CPF.' });
+            return res.status(400).json({ erro: 'Este responsável já está cadastrado no sistema.' });
         }
         res.status(500).json({ erro: 'Erro ao cadastrar responsável.' });
     } finally {
@@ -98,22 +148,55 @@ app.post('/api/responsaveis', async (req, res) => {
 });
 
 // ============================================================================
-// 3. CADASTRAR CRIANÇA
+// 3. CADASTRAR CRIANÇA (COM BLOQUEIO DE DUPLICIDADE E CAMPO SHALOM)
 // ============================================================================
 app.post('/api/criancas', async (req, res) => {
     try {
         const {
             id_responsavel_principal, nome, data_nascimento,
-            tipo_sanguineo, alergias, necessidades_especiais, observacoes_medicas
+            tipo_sanguineo, alergias, necessidades_especiais, observacoes_medicas,
+            shalom
         } = req.body;
 
-        const [result] = await pool.query(
-            `INSERT INTO criancas (id_responsavel_principal, nome, data_nascimento, tipo_sanguineo, alergias, necessidades_especiais, observacoes_medicas)
-             VALUES (?, ?, ?, ?, ?, ?, ?)`,
-            [id_responsavel_principal, nome, data_nascimento, tipo_sanguineo || null, alergias || null, necessidades_especiais || null, observacoes_medicas || null]
+        const nomeNorm = normalizarTexto(nome);
+        const nascNovo = String(data_nascimento || '').split('T')[0].trim();
+        const idRespNovo = Number(id_responsavel_principal);
+
+        // Verifica duplicidade: mesmo nome normalizado E (mesma data de nascimento OU mesmo responsável)
+        const [criancasExistentes] = await pool.query(
+            'SELECT id_crianca, nome, data_nascimento, id_responsavel_principal FROM criancas'
         );
 
-        res.status(201).json({ mensagem: 'Criança cadastrada!', id_crianca: result.insertId });
+        const duplicada = criancasExistentes.find(c => {
+            const nomeExistente = normalizarTexto(c.nome);
+            const nascExistente = c.data_nascimento instanceof Date
+                ? c.data_nascimento.toISOString().split('T')[0]
+                : String(c.data_nascimento || '').split('T')[0].trim();
+            const idRespExistente = Number(c.id_responsavel_principal);
+
+            return nomeNorm && nomeExistente === nomeNorm && (nascExistente === nascNovo || idRespExistente === idRespNovo);
+        });
+
+        if (duplicada) {
+            return res.status(400).json({ erro: 'Esta criança já está cadastrada no sistema.' });
+        }
+
+        const [result] = await pool.query(
+            `INSERT INTO criancas (id_responsavel_principal, nome, data_nascimento, tipo_sanguineo, alergias, necessidades_especiais, observacoes_medicas, shalom)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+                idRespNovo,
+                String(nome || '').trim(),
+                nascNovo,
+                tipo_sanguineo || '',
+                alergias || '',
+                necessidades_especiais || '',
+                observacoes_medicas || '',
+                shalom || 'Não é do Shalom'
+            ]
+        );
+
+        res.status(201).json({ mensagem: 'Criança cadastrada no MySQL!', id_crianca: result.insertId });
     } catch (erro) {
         console.error(erro);
         res.status(500).json({ erro: 'Erro ao cadastrar criança.' });
@@ -130,10 +213,10 @@ app.post('/api/eventos', async (req, res) => {
         const [result] = await pool.query(
             `INSERT INTO eventos (nome_evento, local, data_inicio, data_fim)
              VALUES (?, ?, ?, ?)`,
-            [nome_evento, local || null, data_inicio, data_fim]
+            [nome_evento, local || '', data_inicio, data_fim]
         );
 
-        res.status(201).json({ mensagem: 'Evento criado!', id_evento: result.insertId });
+        res.status(201).json({ mensagem: 'Evento criado no MySQL!', id_evento: result.insertId });
     } catch (erro) {
         console.error(erro);
         res.status(500).json({ erro: 'Erro ao cadastrar evento.' });
@@ -141,27 +224,37 @@ app.post('/api/eventos', async (req, res) => {
 });
 
 // ============================================================================
-// 5. CHECK-IN (ENTRADA NO ESPAÇO KIDS)
+// 5. CHECK-IN (ENTRADA NO ESPAÇO KIDS - BLOQUEIA PRESENÇA SIMULTÂNEA)
 // ============================================================================
 app.post('/api/checkin', async (req, res) => {
     try {
         const { id_evento, id_crianca, id_responsavel_entrada, pulseira_identificacao, observacoes_turno } = req.body;
 
-        // Verifica se a criança já está presente no evento
-        const [existentes] = await pool.query(
-            `SELECT id_presenca FROM presenca_espaco_kids 
-             WHERE id_evento = ? AND id_crianca = ? AND status = 'PRESENTE'`,
-            [id_evento, id_crianca]
+        // Verifica se a criança já está PRESENTE em qualquer evento
+        const [presencasAtivas] = await pool.query(
+            `SELECT id_presenca, id_evento FROM presenca_espaco_kids 
+             WHERE id_crianca = ? AND UPPER(TRIM(status)) = 'PRESENTE'`,
+            [Number(id_crianca)]
         );
 
-        if (existentes.length > 0) {
-            return res.status(400).json({ erro: 'Esta criança já está com status PRESENTE neste evento!' });
+        if (presencasAtivas.length > 0) {
+            const mesmaSala = presencasAtivas.some(p => Number(p.id_evento) === Number(id_evento));
+            if (mesmaSala) {
+                return res.status(400).json({ erro: 'Esta criança já está presente neste evento.' });
+            }
+            return res.status(400).json({ erro: 'A criança ainda está presente em outro evento.' });
         }
 
         const [result] = await pool.query(
             `INSERT INTO presenca_espaco_kids (id_evento, id_crianca, id_responsavel_entrada, status, pulseira_identificacao, observacoes_turno)
              VALUES (?, ?, ?, 'PRESENTE', ?, ?)`,
-            [id_evento, id_crianca, id_responsavel_entrada, pulseira_identificacao, observacoes_turno || null]
+            [
+                Number(id_evento),
+                Number(id_crianca),
+                Number(id_responsavel_entrada),
+                pulseira_identificacao,
+                observacoes_turno || ''
+            ]
         );
 
         res.status(201).json({ mensagem: 'Check-in registrado com sucesso!', id_presenca: result.insertId });
@@ -179,15 +272,19 @@ app.put('/api/checkout/:id_presenca', async (req, res) => {
         const { id_presenca } = req.params;
         const { id_responsavel_saida, observacoes_turno } = req.body;
 
-        await pool.query(
+        const [result] = await pool.query(
             `UPDATE presenca_espaco_kids
              SET id_responsavel_saida = ?,
                  data_hora_saida = NOW(),
                  status = 'AUSENTE',
                  observacoes_turno = ?
              WHERE id_presenca = ?`,
-            [id_responsavel_saida, observacoes_turno || null, id_presenca]
+            [id_responsavel_saida, observacoes_turno || '', id_presenca]
         );
+
+        if (result.affectedRows === 0) {
+            return res.status(404).json({ erro: 'Registro de presença não encontrado.' });
+        }
 
         res.json({ mensagem: 'Check-out registrado com sucesso!' });
     } catch (erro) {
@@ -201,7 +298,9 @@ app.put('/api/checkout/:id_presenca', async (req, res) => {
 // ============================================================================
 app.get('/api/emergencia', async (req, res) => {
     try {
-        const termo = req.query.termo || '';
+        const termo = String(req.query.termo || '').trim();
+        if (!termo) return res.json([]);
+
         const [rows] = await pool.query(
             `SELECT 
                 c.nome AS nome_crianca,
@@ -218,7 +317,7 @@ app.get('/api/emergencia', async (req, res) => {
             JOIN criancas c ON p.id_crianca = c.id_crianca
             JOIN responsaveis r ON c.id_responsavel_principal = r.id_responsavel
             WHERE (c.nome LIKE ? OR p.pulseira_identificacao = ?)
-              AND p.status = 'PRESENTE'`,
+              AND UPPER(TRIM(p.status)) = 'PRESENTE'`,
             [`%${termo}%`, termo]
         );
         res.json(rows);
