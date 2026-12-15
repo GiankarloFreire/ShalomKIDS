@@ -9,10 +9,34 @@ let db = {
     presenca_espaco_kids: []
 };
 
-let sqlCount = 0;
+// ============================================================================
+// CAPTURA DE IP DA MÁQUINA NO MOMENTO DA ASSINATURA DO TERMO
+// ============================================================================
+async function obterIPMaquina() {
+    const servicos = [
+        'https://api.ipify.org?format=json',
+        'https://api64.ipify.org?format=json'
+    ];
+
+    for (const url of servicos) {
+        try {
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 3000);
+            const res = await fetch(url, { signal: controller.signal });
+            clearTimeout(timer);
+            if (res.ok) {
+                const json = await res.json();
+                if (json && json.ip) return String(json.ip).trim();
+            }
+        } catch (e) {
+            // Tenta o próximo serviço caso ocorra timeout ou bloqueio de rede
+        }
+    }
+    return '';
+}
 
 // ============================================================================
-// NAVEGAÇÃO POR ABAS E NOTIFICAÇÕES
+// NAVEGAÇÃO POR ABAS, MODAIS E NOTIFICAÇÕES
 // ============================================================================
 function mudarAba(abaId, botaoEl) {
     document.querySelectorAll('.tab-content').forEach(sec => sec.classList.remove('active'));
@@ -23,23 +47,63 @@ function mudarAba(abaId, botaoEl) {
     if (botaoEl) botaoEl.classList.add('active');
 }
 
-function mostrarToast(mensagem) {
+function mostrarToast(mensagem, tipo = 'info') {
     const container = document.getElementById('toast-container');
     if (!container) return;
 
     const toast = document.createElement('div');
     toast.className = 'toast';
+    if (tipo === 'erro') {
+        toast.style.borderLeftColor = 'var(--vermelho-alerta)';
+        toast.style.backgroundColor = '#7f1d1d';
+    }
     toast.textContent = mensagem;
     container.appendChild(toast);
 
     setTimeout(() => {
         toast.remove();
-    }, 3500);
+    }, 4500);
+}
+
+function exibirAlertaBloqueio(mensagem, titulo = 'Ação Não Permitida') {
+    mostrarToast(mensagem, 'erro');
+    const modal = document.getElementById('modal-alerta');
+    const texto = document.getElementById('modal-alerta-texto');
+    const tituloEl = modal?.querySelector('h3');
+    if (modal && texto) {
+        if (tituloEl) {
+            const svg = tituloEl.querySelector('svg');
+            tituloEl.innerHTML = '';
+            if (svg) tituloEl.appendChild(svg);
+            tituloEl.appendChild(document.createTextNode(' ' + titulo));
+        }
+        texto.textContent = mensagem;
+        modal.classList.add('open');
+    } else {
+        alert(mensagem);
+    }
+}
+
+function fecharModalAlerta() {
+    document.getElementById('modal-alerta')?.classList.remove('open');
 }
 
 // ============================================================================
-// UTILITÁRIOS DE FORMATAÇÃO, HASH E CONSOLE SQL
+// UTILITÁRIOS DE FORMATAÇÃO, NORMALIZAÇÃO E HASH
 // ============================================================================
+function normalizarTexto(texto) {
+    return String(texto || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/\s+/g, ' ');
+}
+
+function normalizarCPF(cpf) {
+    return String(cpf || '').replace(/\D/g, '');
+}
+
 function escaparHTML(texto) {
     if (texto === null || texto === undefined) return '';
     return String(texto)
@@ -87,98 +151,64 @@ function gerarHashSimulado(base = '') {
     return hash;
 }
 
-function registrarLogSQL(operacao, sql) {
-    const logEl = document.getElementById('sql-console-log');
-    const countEl = document.getElementById('sql-count');
-    if (!logEl) return;
-
-    sqlCount++;
-    if (countEl) countEl.textContent = sqlCount;
-
-    const entry = document.createElement('div');
-    entry.className = 'sql-entry';
-    const hora = new Date().toLocaleTimeString('pt-BR');
-    entry.innerHTML = `
-        <div class="sql-meta">[${hora}] ${escaparHTML(operacao)}</div>
-        <div class="sql-code">${escaparHTML(sql)}</div>
-    `;
-    logEl.prepend(entry);
-}
-
-function limparConsoleSQL() {
-    const logEl = document.getElementById('sql-console-log');
-    const countEl = document.getElementById('sql-count');
-    if (logEl) logEl.innerHTML = '';
-    sqlCount = 0;
-    if (countEl) countEl.textContent = '0';
-    mostrarToast('Console SQL limpo.');
-}
-
 // ============================================================================
-// CARREGAMENTO DE DADOS DO MYSQL
+// CARREGAMENTO DE DADOS DO MYSQL (COM ANTI-CACHE)
 // ============================================================================
 async function carregarBancoDoServidor() {
     try {
-        const res = await fetch(`${API_URL}/dados`);
-        if (!res.ok) throw new Error('Resposta inválida do servidor');
-        db = await res.json();
-        // Normaliza formato de datas vindas do MySQL para compatibilidade com a interface
-        db.criancas.forEach(c => {
-            if (c.data_nascimento) c.data_nascimento = c.data_nascimento.split('T')[0];
-        });
+        const res = await fetch(`${API_URL}/dados?_t=${Date.now()}`);
+        if (!res.ok) throw new Error('Resposta inválida do servidor Node.js');
+        const dadosRecebidos = await res.json();
+
+        db.responsaveis = (dadosRecebidos.responsaveis || []).map(r => ({
+            ...r,
+            id_responsavel: Number(r.id_responsavel),
+            cpf: String(r.cpf || ''),
+            telefone: String(r.telefone || '')
+        }));
+
+        db.responsaveis_emails = (dadosRecebidos.responsaveis_emails || []).map(e => ({
+            ...e,
+            id_email: Number(e.id_email),
+            id_responsavel: Number(e.id_responsavel)
+        }));
+
+        db.termos_adesao = (dadosRecebidos.termos_adesao || []).map(t => ({
+            ...t,
+            id_termo: Number(t.id_termo),
+            id_responsavel: Number(t.id_responsavel),
+            ip_assinatura: t.ip_assinatura || ''
+        }));
+
+        db.criancas = (dadosRecebidos.criancas || []).map(c => ({
+            ...c,
+            id_crianca: Number(c.id_crianca),
+            id_responsavel_principal: Number(c.id_responsavel_principal),
+            data_nascimento: c.data_nascimento ? String(c.data_nascimento).split('T')[0] : '',
+            shalom: c.shalom || 'Não é do Shalom'
+        }));
+
+        db.eventos = (dadosRecebidos.eventos || []).map(ev => ({
+            ...ev,
+            id_evento: Number(ev.id_evento)
+        }));
+
+        db.presenca_espaco_kids = (dadosRecebidos.presenca_espaco_kids || []).map(p => ({
+            ...p,
+            id_presenca: Number(p.id_presenca),
+            id_evento: Number(p.id_evento),
+            id_crianca: Number(p.id_crianca),
+            id_responsavel_entrada: Number(p.id_responsavel_entrada),
+            id_responsavel_saida: p.id_responsavel_saida ? Number(p.id_responsavel_saida) : null,
+            status: String(p.status || '').trim().toUpperCase()
+        }));
+
         atualizarTudo();
     } catch (erro) {
         console.error('Erro ao conectar ao servidor Node.js:', erro);
-        mostrarToast('Erro ao conectar com o servidor Node.js!');
+        mostrarToast('Erro ao conectar com o servidor Node.js / MySQL!', 'erro');
         atualizarTudo();
     }
-}
-
-async function resetarBancoDados() {
-    await carregarBancoDoServidor();
-    mostrarToast('Dados recarregados do banco kidsDB.');
-}
-
-function exportarDumpSQL() {
-    const linhas = [
-        '-- Dump SQL gerado pela interface Espaço Kids (kidsDB)',
-        `-- Data: ${new Date().toLocaleString('pt-BR')}`,
-        'USE kidsDB;',
-        ''
-    ];
-
-    db.responsaveis.forEach(r => {
-        linhas.push(`INSERT INTO responsaveis (id_responsavel, nome, cpf, telefone, parentesco, logradouro, numero, bairro, cidade, uf, cep) VALUES (${r.id_responsavel}, '${r.nome}', '${r.cpf}', '${r.telefone}', '${r.parentesco}', ${r.logradouro ? `'${r.logradouro}'` : 'NULL'}, ${r.numero ? `'${r.numero}'` : 'NULL'}, ${r.bairro ? `'${r.bairro}'` : 'NULL'}, ${r.cidade ? `'${r.cidade}'` : 'NULL'}, ${r.uf ? `'${r.uf}'` : 'NULL'}, ${r.cep ? `'${r.cep}'` : 'NULL'});`);
-    });
-
-    db.responsaveis_emails.forEach(e => {
-        linhas.push(`INSERT INTO responsaveis_emails (id_email, id_responsavel, email) VALUES (${e.id_email}, ${e.id_responsavel}, '${e.email}');`);
-    });
-
-    db.termos_adesao.forEach(t => {
-        linhas.push(`INSERT INTO termos_adesao (id_termo, id_responsavel, tipo_assinatura, hash_assinatura_digital, termo_aceito) VALUES (${t.id_termo}, ${t.id_responsavel}, '${t.tipo_assinatura}', ${t.hash_assinatura_digital ? `'${t.hash_assinatura_digital}'` : 'NULL'}, ${t.termo_aceito ? 1 : 0});`);
-    });
-
-    db.criancas.forEach(c => {
-        linhas.push(`INSERT INTO criancas (id_crianca, id_responsavel_principal, nome, data_nascimento, tipo_sanguineo, alergias, necessidades_especiais, observacoes_medicas) VALUES (${c.id_crianca}, ${c.id_responsavel_principal}, '${c.nome}', '${c.data_nascimento}', ${c.tipo_sanguineo ? `'${c.tipo_sanguineo}'` : 'NULL'}, ${c.alergias ? `'${c.alergias}'` : 'NULL'}, ${c.necessidades_especiais ? `'${c.necessidades_especiais}'` : 'NULL'}, ${c.observacoes_medicas ? `'${c.observacoes_medicas}'` : 'NULL'});`);
-    });
-
-    db.eventos.forEach(ev => {
-        linhas.push(`INSERT INTO eventos (id_evento, nome_evento, local, data_inicio, data_fim) VALUES (${ev.id_evento}, '${ev.nome_evento}', ${ev.local ? `'${ev.local}'` : 'NULL'}, '${ev.data_inicio}', '${ev.data_fim}');`);
-    });
-
-    db.presenca_espaco_kids.forEach(p => {
-        linhas.push(`INSERT INTO presenca_espaco_kids (id_presenca, id_evento, id_crianca, id_responsavel_entrada, id_responsavel_saida, status, pulseira_identificacao, observacoes_turno) VALUES (${p.id_presenca}, ${p.id_evento}, ${p.id_crianca}, ${p.id_responsavel_entrada}, ${p.id_responsavel_saida || 'NULL'}, '${p.status}', '${p.pulseira_identificacao || ''}', ${p.observacoes_turno ? `'${p.observacoes_turno}'` : 'NULL'});`);
-    });
-
-    const blob = new Blob([linhas.join('\n')], { type: 'text/sql;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `kidsDB_dump_${new Date().toISOString().slice(0, 10)}.sql`;
-    a.click();
-    URL.revokeObjectURL(url);
-    mostrarToast('Dump SQL exportado com sucesso!');
 }
 
 // ============================================================================
@@ -187,7 +217,7 @@ function exportarDumpSQL() {
 function atualizarTudo() {
     atualizarEstatisticas();
     atualizarSelects();
-    renderizarTabelaPresentes(false);
+    renderizarTabelaPresentes();
     renderizarTabelaResponsaveis();
     renderizarTabelaCriancas();
     renderizarTabelaEventos();
@@ -229,23 +259,23 @@ function atualizarSelects() {
 }
 
 function autoSelecionarResponsavelCheckin() {
-    const idCrianca = parseInt(document.getElementById('checkin-crianca')?.value);
+    const idCrianca = Number(document.getElementById('checkin-crianca')?.value);
     const selectResp = document.getElementById('checkin-responsavel');
     if (!idCrianca || !selectResp) return;
 
-    const crianca = db.criancas.find(c => c.id_crianca === idCrianca);
+    const crianca = db.criancas.find(c => Number(c.id_crianca) === idCrianca);
     if (crianca && crianca.id_responsavel_principal) {
         selectResp.value = crianca.id_responsavel_principal;
     }
 }
 
-function renderizarTabelaPresentes(logarSQL = false) {
+function renderizarTabelaPresentes() {
     const tbody = document.getElementById('tbody-presentes');
     const badge = document.getElementById('badge-total-evento');
     const selectEvento = document.getElementById('filtro-evento-presenca');
     if (!tbody || !selectEvento) return;
 
-    const idEvento = parseInt(selectEvento.value);
+    const idEvento = Number(selectEvento.value);
     if (!idEvento) {
         tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--texto-suave);">Selecione ou cadastre um evento para visualizar as crianças presentes.</td></tr>';
         if (badge) badge.textContent = '0 presentes';
@@ -253,18 +283,11 @@ function renderizarTabelaPresentes(logarSQL = false) {
     }
 
     const presentes = db.presenca_espaco_kids
-        .filter(p => p.id_evento === idEvento && p.status === 'PRESENTE')
+        .filter(p => Number(p.id_evento) === idEvento && p.status === 'PRESENTE')
         .sort((a, b) => new Date(b.data_hora_entrada) - new Date(a.data_hora_entrada));
 
     if (badge) {
         badge.textContent = `${presentes.length} ${presentes.length === 1 ? 'presente' : 'presentes'}`;
-    }
-
-    if (logarSQL) {
-        registrarLogSQL(
-            'CONSULTA 2 (Filtro de Frequência)',
-            `SELECT c.nome, r.nome, r.telefone, p.pulseira_identificacao, p.data_hora_entrada\nFROM presenca_espaco_kids p\nJOIN criancas c ON p.id_crianca = c.id_crianca\nJOIN responsaveis r ON c.id_responsavel_principal = r.id_responsavel\nWHERE p.id_evento = ${idEvento} AND p.status = 'PRESENTE'\nORDER BY p.data_hora_entrada DESC;`
-        );
     }
 
     if (presentes.length === 0) {
@@ -273,8 +296,8 @@ function renderizarTabelaPresentes(logarSQL = false) {
     }
 
     tbody.innerHTML = presentes.map(p => {
-        const crianca = db.criancas.find(c => c.id_crianca === p.id_crianca) || {};
-        const resp = db.responsaveis.find(r => r.id_responsavel === p.id_responsavel_entrada) || {};
+        const crianca = db.criancas.find(c => Number(c.id_crianca) === Number(p.id_crianca)) || {};
+        const resp = db.responsaveis.find(r => Number(r.id_responsavel) === Number(p.id_responsavel_entrada)) || {};
         const alertas = [crianca.alergias, crianca.necessidades_especiais].filter(Boolean).join(' | ');
 
         return `
@@ -302,11 +325,12 @@ function renderizarTabelaResponsaveis() {
 
     tbody.innerHTML = db.responsaveis.map(r => {
         const emails = db.responsaveis_emails
-            .filter(e => e.id_responsavel === r.id_responsavel)
+            .filter(e => Number(e.id_responsavel) === Number(r.id_responsavel))
             .map(e => escaparHTML(e.email))
             .join('<br>');
-        const termo = db.termos_adesao.find(t => t.id_responsavel === r.id_responsavel);
+        const termo = db.termos_adesao.find(t => Number(t.id_responsavel) === Number(r.id_responsavel));
         const endereco = [r.logradouro, r.numero, r.bairro, r.cidade, r.uf].filter(Boolean).join(', ');
+        const infoIP = termo && termo.ip_assinatura ? `<br><small style="color: var(--texto-suave); font-family: monospace;">IP: ${escaparHTML(termo.ip_assinatura)}</small>` : '';
 
         return `
             <tr>
@@ -316,7 +340,7 @@ function renderizarTabelaResponsaveis() {
                 <td>${escaparHTML(r.telefone)}</td>
                 <td>${emails || '-'}</td>
                 <td>${escaparHTML(endereco || '-')}</td>
-                <td>${termo ? `<span class="badge badge-sucesso">${escaparHTML(termo.tipo_assinatura)}</span>` : '<span class="badge badge-alerta">Pendente</span>'}</td>
+                <td>${termo ? `<span class="badge badge-sucesso">${escaparHTML(termo.tipo_assinatura)}</span>${infoIP}` : '<span class="badge badge-alerta">Pendente</span>'}</td>
             </tr>
         `;
     }).join('');
@@ -327,13 +351,17 @@ function renderizarTabelaCriancas() {
     if (!tbody) return;
 
     if (db.criancas.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="6" style="text-align:center; color: var(--texto-suave);">Nenhuma criança cadastrada.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center; color: var(--texto-suave);">Nenhuma criança cadastrada.</td></tr>';
         return;
     }
 
     tbody.innerHTML = db.criancas.map(c => {
-        const resp = db.responsaveis.find(r => r.id_responsavel === c.id_responsavel_principal);
+        const resp = db.responsaveis.find(r => Number(r.id_responsavel) === Number(c.id_responsavel_principal));
         const saude = [c.alergias, c.necessidades_especiais, c.observacoes_medicas].filter(Boolean).join(' | ');
+        const ehShalom = c.shalom === 'É do Shalom';
+        const badgeShalom = ehShalom
+            ? '<span class="badge badge-laranja">É do Shalom</span>'
+            : '<span class="badge badge-azul">Não é do Shalom</span>';
 
         return `
             <tr>
@@ -341,6 +369,7 @@ function renderizarTabelaCriancas() {
                 <td><strong>${escaparHTML(c.nome)}</strong></td>
                 <td>${calcularIdade(c.data_nascimento)} anos <small style="color: var(--texto-suave);">(${escaparHTML(c.data_nascimento)})</small></td>
                 <td><span class="badge badge-azul">${escaparHTML(c.tipo_sanguineo || 'N/I')}</span></td>
+                <td>${badgeShalom}</td>
                 <td>${resp ? escaparHTML(`${resp.nome} (${resp.parentesco})`) : '-'}</td>
                 <td>${saude ? `<span class="badge badge-alerta">${escaparHTML(saude)}</span>` : '<span style="color: var(--texto-suave);">Sem observações</span>'}</td>
             </tr>
@@ -369,9 +398,9 @@ function renderizarTabelaEventos() {
 }
 
 // ============================================================================
-// BUSCA RÁPIDA DE EMERGÊNCIA (CONSULTA 1)
+// BUSCA RÁPIDA DE EMERGÊNCIA
 // ============================================================================
-async function executarBuscaEmergencia(logarSQL = false) {
+async function executarBuscaEmergencia() {
     const input = document.getElementById('busca-emergencia');
     const container = document.getElementById('resultado-emergencia');
     if (!input || !container) return;
@@ -380,13 +409,6 @@ async function executarBuscaEmergencia(logarSQL = false) {
     if (!termo) {
         container.innerHTML = '';
         return;
-    }
-
-    if (logarSQL) {
-        registrarLogSQL(
-            'CONSULTA 1 (Busca Rápida de Emergência)',
-            `SELECT c.nome, TIMESTAMPDIFF(YEAR, c.data_nascimento, CURDATE()) AS idade, c.alergias, c.necessidades_especiais, c.observacoes_medicas, r.nome, r.telefone, p.pulseira_identificacao\nFROM presenca_espaco_kids p\nJOIN criancas c ON p.id_crianca = c.id_crianca\nJOIN responsaveis r ON c.id_responsavel_principal = r.id_responsavel\nWHERE (c.nome LIKE '%${termo}%' OR p.pulseira_identificacao = '${termo}') AND p.status = 'PRESENTE';`
-        );
     }
 
     let resultados = [];
@@ -401,8 +423,8 @@ async function executarBuscaEmergencia(logarSQL = false) {
         resultados = db.presenca_espaco_kids
             .filter(p => p.status === 'PRESENTE')
             .map(p => {
-                const c = db.criancas.find(x => x.id_crianca === p.id_crianca) || {};
-                const r = db.responsaveis.find(x => x.id_responsavel === c.id_responsavel_principal) || {};
+                const c = db.criancas.find(x => Number(x.id_crianca) === Number(p.id_crianca)) || {};
+                const r = db.responsaveis.find(x => Number(x.id_responsavel) === Number(c.id_responsavel_principal)) || {};
                 return {
                     nome_crianca: c.nome,
                     idade: calcularIdade(c.data_nascimento),
@@ -476,10 +498,10 @@ function alternarHashTermo() {
 }
 
 function abrirModalCheckout(idPresenca) {
-    const presenca = db.presenca_espaco_kids.find(p => p.id_presenca === idPresenca);
+    const presenca = db.presenca_espaco_kids.find(p => Number(p.id_presenca) === Number(idPresenca));
     if (!presenca) return;
 
-    const crianca = db.criancas.find(c => c.id_crianca === presenca.id_crianca) || {};
+    const crianca = db.criancas.find(c => Number(c.id_crianca) === Number(presenca.id_crianca)) || {};
     document.getElementById('checkout-id-presenca').value = idPresenca;
     document.getElementById('checkout-info-crianca').innerHTML =
         `<strong>Criança:</strong> ${escaparHTML(crianca.nome || '-')} &bull; <strong>Pulseira:</strong> ${escaparHTML(presenca.pulseira_identificacao || '-')}`;
@@ -497,167 +519,257 @@ function fecharModalCheckout() {
 // ============================================================================
 async function cadastrarResponsavel(event) {
     event.preventDefault();
-    const cpf = document.getElementById('resp-cpf').value.trim();
-    const emails = Array.from(document.querySelectorAll('.input-email-resp')).map(i => i.value.trim()).filter(Boolean);
-    const tipo_assinatura = document.getElementById('termo-tipo').value;
-    const hash_assinatura_digital = tipo_assinatura === 'DIGITAL' ? (document.getElementById('termo-hash').value || gerarHashSimulado(cpf)) : null;
+    const btnSubmit = event.target.querySelector('button[type="submit"]');
+    const textoOriginalBtn = btnSubmit ? btnSubmit.textContent : '';
+    if (btnSubmit) {
+        btnSubmit.disabled = true;
+        btnSubmit.textContent = 'Registrando assinatura e salvando...';
+    }
 
-    const payload = {
-        nome: document.getElementById('resp-nome').value.trim(),
-        cpf,
-        telefone: document.getElementById('resp-telefone').value.trim(),
-        parentesco: document.getElementById('resp-parentesco').value,
-        logradouro: document.getElementById('resp-logradouro').value.trim(),
-        numero: document.getElementById('resp-numero').value.trim(),
-        bairro: document.getElementById('resp-bairro').value.trim(),
-        cidade: document.getElementById('resp-cidade').value.trim(),
-        uf: document.getElementById('resp-uf').value.trim().toUpperCase(),
-        cep: document.getElementById('resp-cep').value.trim(),
-        emails,
-        tipo_assinatura,
-        hash_assinatura_digital,
-        termo_aceito: document.getElementById('termo-aceito').checked
-    };
+    try {
+        const nomeDigitado = document.getElementById('resp-nome').value.trim();
+        const cpf = document.getElementById('resp-cpf').value.trim();
+        const cpfDigitos = normalizarCPF(cpf);
+        const nomeNorm = normalizarTexto(nomeDigitado);
 
-    const res = await fetch(`${API_URL}/responsaveis`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-    });
-    const data = await res.json();
+        // Verifica duplicidade localmente antes de enviar ao MySQL
+        const respDuplicado = db.responsaveis.find(r => {
+            const cpfExistente = normalizarCPF(r.cpf);
+            const nomeExistente = normalizarTexto(r.nome);
+            return (cpfDigitos && cpfExistente === cpfDigitos) || (nomeNorm && nomeExistente === nomeNorm);
+        });
 
-    if (!res.ok) return mostrarToast(data.erro);
+        if (respDuplicado) {
+            exibirAlertaBloqueio('Este responsável já está cadastrado no sistema.', 'Cadastro Duplicado');
+            return;
+        }
 
-    registrarLogSQL(
-        'INSERT Responsável + E-mails + Termo',
-        `INSERT INTO responsaveis (nome, cpf, telefone, parentesco) VALUES ('${payload.nome}', '${payload.cpf}', '${payload.telefone}', '${payload.parentesco}');`
-    );
+        // Captura o IP público (se disponível; caso contrário o server.js usa o IP da requisição)
+        const ipMaquina = await obterIPMaquina();
 
-    document.getElementById('form-responsavel').reset();
-    alternarHashTermo();
-    mostrarToast(data.mensagem);
-    await carregarBancoDoServidor();
+        const emails = Array.from(document.querySelectorAll('.input-email-resp')).map(i => i.value.trim()).filter(Boolean);
+        const tipo_assinatura = document.getElementById('termo-tipo').value;
+        const hash_assinatura_digital = tipo_assinatura === 'DIGITAL' ? (document.getElementById('termo-hash').value || gerarHashSimulado(cpf)) : null;
+
+        const payload = {
+            nome: nomeDigitado,
+            cpf,
+            telefone: document.getElementById('resp-telefone').value.trim(),
+            parentesco: document.getElementById('resp-parentesco').value,
+            logradouro: document.getElementById('resp-logradouro').value.trim(),
+            numero: document.getElementById('resp-numero').value.trim(),
+            bairro: document.getElementById('resp-bairro').value.trim(),
+            cidade: document.getElementById('resp-cidade').value.trim(),
+            uf: document.getElementById('resp-uf').value.trim().toUpperCase(),
+            cep: document.getElementById('resp-cep').value.trim(),
+            emails,
+            tipo_assinatura,
+            hash_assinatura_digital,
+            termo_aceito: document.getElementById('termo-aceito').checked,
+            ip_assinatura: ipMaquina
+        };
+
+        const res = await fetch(`${API_URL}/responsaveis`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+            throw new Error(data.erro || 'Erro ao cadastrar responsável.');
+        }
+
+        document.getElementById('form-responsavel').reset();
+        alternarHashTermo();
+        mostrarToast(ipMaquina ? `${data.mensagem} (IP: ${ipMaquina})` : data.mensagem);
+        await carregarBancoDoServidor();
+    } catch (err) {
+        exibirAlertaBloqueio(err.message, 'Cadastro Não Permitido');
+    } finally {
+        if (btnSubmit) {
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = textoOriginalBtn;
+        }
+    }
 }
 
 async function cadastrarCrianca(event) {
     event.preventDefault();
-    const payload = {
-        id_responsavel_principal: parseInt(document.getElementById('crianca-responsavel').value),
-        nome: document.getElementById('crianca-nome').value.trim(),
-        data_nascimento: document.getElementById('crianca-nascimento').value,
-        tipo_sanguineo: document.getElementById('crianca-sangue').value,
-        alergias: document.getElementById('crianca-alergias').value.trim(),
-        necessidades_especiais: document.getElementById('crianca-necessidades').value.trim(),
-        observacoes_medicas: document.getElementById('crianca-obs').value.trim()
-    };
+    const btnSubmit = event.target.querySelector('button[type="submit"]');
+    if (btnSubmit) btnSubmit.disabled = true;
 
-    const res = await fetch(`${API_URL}/criancas`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-    });
-    const data = await res.json();
+    try {
+        const idResp = Number(document.getElementById('crianca-responsavel').value);
+        const nomeDigitado = document.getElementById('crianca-nome').value.trim();
+        const dataNasc = document.getElementById('crianca-nascimento').value;
+        const nomeNorm = normalizarTexto(nomeDigitado);
 
-    if (!res.ok) return mostrarToast(data.erro);
+        // Verifica duplicidade localmente antes de enviar ao MySQL
+        const criancaDuplicada = db.criancas.find(c => {
+            const nomeExistente = normalizarTexto(c.nome);
+            const nascExistente = String(c.data_nascimento || '').trim();
+            const idRespExistente = Number(c.id_responsavel_principal);
+            return nomeNorm && nomeExistente === nomeNorm && (nascExistente === dataNasc || idRespExistente === idResp);
+        });
 
-    registrarLogSQL(
-        'INSERT Criança',
-        `INSERT INTO criancas (id_responsavel_principal, nome, data_nascimento, tipo_sanguineo) VALUES (${payload.id_responsavel_principal}, '${payload.nome}', '${payload.data_nascimento}', '${payload.tipo_sanguineo || ''}');`
-    );
+        if (criancaDuplicada) {
+            exibirAlertaBloqueio('Esta criança já está cadastrada no sistema.', 'Cadastro Duplicado');
+            return;
+        }
 
-    document.getElementById('form-crianca').reset();
-    mostrarToast(data.mensagem);
-    await carregarBancoDoServidor();
+        const payload = {
+            id_responsavel_principal: idResp,
+            nome: nomeDigitado,
+            data_nascimento: dataNasc,
+            tipo_sanguineo: document.getElementById('crianca-sangue').value,
+            shalom: document.getElementById('crianca-shalom').value,
+            alergias: document.getElementById('crianca-alergias').value.trim(),
+            necessidades_especiais: document.getElementById('crianca-necessidades').value.trim(),
+            observacoes_medicas: document.getElementById('crianca-obs').value.trim()
+        };
+
+        const res = await fetch(`${API_URL}/criancas`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+            throw new Error(data.erro || 'Erro ao cadastrar criança.');
+        }
+
+        document.getElementById('form-crianca').reset();
+        mostrarToast(data.mensagem);
+        await carregarBancoDoServidor();
+    } catch (err) {
+        exibirAlertaBloqueio(err.message, 'Cadastro Não Permitido');
+    } finally {
+        if (btnSubmit) btnSubmit.disabled = false;
+    }
 }
 
 async function cadastrarEvento(event) {
     event.preventDefault();
-    const payload = {
-        nome_evento: document.getElementById('evento-nome').value.trim(),
-        local: document.getElementById('evento-local').value.trim(),
-        data_inicio: document.getElementById('evento-inicio').value,
-        data_fim: document.getElementById('evento-fim').value
-    };
+    const btnSubmit = event.target.querySelector('button[type="submit"]');
+    if (btnSubmit) btnSubmit.disabled = true;
 
-    const res = await fetch(`${API_URL}/eventos`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-    });
-    const data = await res.json();
+    try {
+        const payload = {
+            nome_evento: document.getElementById('evento-nome').value.trim(),
+            local: document.getElementById('evento-local').value.trim(),
+            data_inicio: document.getElementById('evento-inicio').value,
+            data_fim: document.getElementById('evento-fim').value
+        };
 
-    if (!res.ok) return mostrarToast(data.erro);
+        const res = await fetch(`${API_URL}/eventos`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
 
-    registrarLogSQL(
-        'INSERT Evento',
-        `INSERT INTO eventos (nome_evento, local, data_inicio, data_fim) VALUES ('${payload.nome_evento}', '${payload.local}', '${payload.data_inicio}', '${payload.data_fim}');`
-    );
+        if (!res.ok) {
+            throw new Error(data.erro || 'Erro ao cadastrar evento.');
+        }
 
-    document.getElementById('form-evento').reset();
-    mostrarToast(data.mensagem);
-    await carregarBancoDoServidor();
+        document.getElementById('form-evento').reset();
+        mostrarToast(data.mensagem);
+        await carregarBancoDoServidor();
+    } catch (err) {
+        mostrarToast(err.message, 'erro');
+    } finally {
+        if (btnSubmit) btnSubmit.disabled = false;
+    }
 }
 
 async function registrarCheckin(event) {
     event.preventDefault();
-    const payload = {
-        id_evento: parseInt(document.getElementById('checkin-evento').value),
-        id_crianca: parseInt(document.getElementById('checkin-crianca').value),
-        id_responsavel_entrada: parseInt(document.getElementById('checkin-responsavel').value),
-        pulseira_identificacao: document.getElementById('checkin-pulseira').value.trim().toUpperCase(),
-        observacoes_turno: document.getElementById('checkin-obs').value.trim()
-    };
+    const btnSubmit = event.target.querySelector('button[type="submit"]');
+    if (btnSubmit) btnSubmit.disabled = true;
 
-    const res = await fetch(`${API_URL}/checkin`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-    });
-    const data = await res.json();
+    try {
+        const idEvento = Number(document.getElementById('checkin-evento').value);
+        const idCrianca = Number(document.getElementById('checkin-crianca').value);
 
-    if (!res.ok) return mostrarToast(data.erro);
+        // Verifica localmente antes de enviar ao MySQL
+        const presencaAtiva = db.presenca_espaco_kids.find(
+            p => Number(p.id_crianca) === idCrianca && String(p.status).trim().toUpperCase() === 'PRESENTE'
+        );
 
-    registrarLogSQL(
-        'INSERT Check-in (PRESENTE)',
-        `INSERT INTO presenca_espaco_kids (id_evento, id_crianca, id_responsavel_entrada, status, pulseira_identificacao) VALUES (${payload.id_evento}, ${payload.id_crianca}, ${payload.id_responsavel_entrada}, 'PRESENTE', '${payload.pulseira_identificacao}');`
-    );
+        if (presencaAtiva) {
+            if (Number(presencaAtiva.id_evento) === idEvento) {
+                exibirAlertaBloqueio('Esta criança já está presente neste evento.', 'Check-in Não Permitido');
+            } else {
+                const eventoAtivo = db.eventos.find(ev => Number(ev.id_evento) === Number(presencaAtiva.id_evento));
+                const nomeEvento = eventoAtivo ? ` (${eventoAtivo.nome_evento})` : '';
+                exibirAlertaBloqueio(`A criança ainda está presente em outro evento${nomeEvento}.`, 'Check-in Não Permitido');
+            }
+            return;
+        }
 
-    document.getElementById('checkin-pulseira').value = '';
-    document.getElementById('checkin-obs').value = '';
-    mostrarToast(data.mensagem);
-    await carregarBancoDoServidor();
+        const payload = {
+            id_evento: idEvento,
+            id_crianca: idCrianca,
+            id_responsavel_entrada: Number(document.getElementById('checkin-responsavel').value),
+            pulseira_identificacao: document.getElementById('checkin-pulseira').value.trim().toUpperCase(),
+            observacoes_turno: document.getElementById('checkin-obs').value.trim()
+        };
+
+        const res = await fetch(`${API_URL}/checkin`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+
+        if (!res.ok) {
+            throw new Error(data.erro || 'Erro ao registrar check-in.');
+        }
+
+        document.getElementById('checkin-pulseira').value = '';
+        document.getElementById('checkin-obs').value = '';
+        mostrarToast(data.mensagem);
+        await carregarBancoDoServidor();
+    } catch (err) {
+        exibirAlertaBloqueio(err.message, 'Check-in Não Permitido');
+    } finally {
+        if (btnSubmit) btnSubmit.disabled = false;
+    }
 }
 
 async function confirmarCheckout() {
-    const idPresenca = parseInt(document.getElementById('checkout-id-presenca').value);
-    const idRespSaida = parseInt(document.getElementById('checkout-responsavel').value);
-    const obsSaida = document.getElementById('checkout-obs').value.trim();
+    try {
+        const idPresenca = Number(document.getElementById('checkout-id-presenca').value);
+        const idRespSaida = Number(document.getElementById('checkout-responsavel').value);
+        const obsSaida = document.getElementById('checkout-obs').value.trim();
 
-    const presenca = db.presenca_espaco_kids.find(p => p.id_presenca === idPresenca);
-    const obsFinal = obsSaida
-        ? (presenca.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
-        : presenca.observacoes_turno;
+        const presenca = db.presenca_espaco_kids.find(p => Number(p.id_presenca) === idPresenca);
+        const obsFinal = obsSaida
+            ? (presenca.observacoes_turno ? `${presenca.observacoes_turno} | Saída: ${obsSaida}` : `Saída: ${obsSaida}`)
+            : presenca.observacoes_turno;
 
-    const res = await fetch(`${API_URL}/checkout/${idPresenca}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-            id_responsavel_saida: idRespSaida,
-            observacoes_turno: obsFinal
-        })
-    });
-    const data = await res.json();
+        const res = await fetch(`${API_URL}/checkout/${idPresenca}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                id_responsavel_saida: idRespSaida,
+                observacoes_turno: obsFinal
+            })
+        });
+        const data = await res.json();
 
-    if (!res.ok) return mostrarToast(data.erro);
+        if (!res.ok) {
+            throw new Error(data.erro || 'Erro ao registrar check-out.');
+        }
 
-    registrarLogSQL(
-        'UPDATE Check-out (AUSENTE)',
-        `UPDATE presenca_espaco_kids SET id_responsavel_saida = ${idRespSaida}, data_hora_saida = NOW(), status = 'AUSENTE' WHERE id_presenca = ${idPresenca};`
-    );
-
-    fecharModalCheckout();
-    mostrarToast(data.mensagem);
-    await carregarBancoDoServidor();
+        fecharModalCheckout();
+        mostrarToast(data.mensagem);
+        await carregarBancoDoServidor();
+    } catch (err) {
+        mostrarToast(err.message, 'erro');
+    }
 }
 
 // Inicialização da página
