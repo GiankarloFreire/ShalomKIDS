@@ -1,0 +1,613 @@
+<!DOCTYPE html><html lang="pt-BR"><head>
+  <meta charset="UTF-8">
+  <title>Comparativo Arquitetural: SQL vs Google Sheets</title>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;family=Plus+Jakarta+Sans:wght@700;800&amp;display=swap">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
+    .slide-container {
+      width: 1280px;
+      height: 720px;
+      margin: 0 auto;
+      overflow: hidden;
+      box-sizing: border-box;
+    }
+  </style>
+<style>.lms-source-label {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    background-color: #e0e0e0;
+    color: #333;
+    border-radius: 10px;
+    padding: 4px 4px;
+    font-family: sans-serif;
+    font-size: 10px;
+    pointer-events: none;
+    font-weight: 500;
+    box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2), 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+</style><style>/* The container that fills available space and centers the slide. */
+#slideshow-holder {
+    flex-grow: 1;
+    width: 100%;
+    padding: 0.25rem 1rem;
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* UI controls should not be text-selectable. */
+#nav-controls.select-none,
+#theme-toggle.select-none {
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+/* The slide canvas, scaled via CSS zoom to fit available space. */
+#slideshow-wrapper {
+    width: 1280px;
+    height: 720px;
+    position: relative;
+    flex-shrink: 0;
+    border-radius: 0.5rem;
+    box-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.25);
+    overflow: hidden;
+}
+
+/* Update slide container styles */
+.slide-container {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: absolute;
+    top: 0;
+    left: 0;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.5s ease-in-out;
+}
+
+/* Make the active slide visible */
+.slide-container.active {
+    opacity: 1;
+    pointer-events: auto;
+}
+</style><script src="https://cdn.tailwindcss.com/3.4.17"></script><script>tailwind.config = {
+  darkMode: 'class',
+  corePlugins: {
+    preflight: false,
+  },
+};
+</script></head>
+<body class="bg-white dark:bg-[#1f1f1f] flex flex-col h-screen transition-colors duration-300 gap-3">
+
+  <!-- SLIDE 1: TÍTULO (FUNDO ESCURO) -->
+  
+
+  <!-- SLIDE 2: DIVISOR DE SEÇÃO (FUNDO CLARO) -->
+  
+
+  <!-- SLIDE 3: COLUNAS DE COMPARAÇÃO (STACK TECNOLÓGICA) -->
+  
+
+  <!-- SLIDE 4: CARD GRID (3 CARDS - MODELAGEM DE DADOS) -->
+  
+
+  <!-- SLIDE 5: SPLIT LAYOUT (COMUNICAÇÃO HTTP) -->
+  
+
+  <!-- SLIDE 6: TABELA COMPARATIVA DE ENDPOINTS -->
+  
+
+  <!-- SLIDE 7: TIMELINE / PROCESSO (CONCORRÊNCIA E TRANSAÇÕES) -->
+  
+
+  <!-- SLIDE 8: CHART (DESEMPENHO E ESCALABILIDADE) -->
+  
+
+  <!-- SLIDE 9: CARD GRID (2 CARDS - ADAPTAÇÕES NO FRONTEND) -->
+  
+
+  <!-- SLIDE 10: ENCERRAMENTO (FUNDO ESCURO) -->
+  
+
+
+
+<div id="nav-controls" class="select-none flex-shrink-0 w-full flex items-center justify-between py-2 px-8">
+    <div class="inline-flex items-center h-9 bg-[#FAF9F9] dark:bg-gray-800 rounded-[48px] p-1 gap-3 overflow-hidden">
+        <button id="prev-slide" class="flex items-center justify-center h-8 w-8 text-black dark:text-gray-200 disabled:opacity-30 disabled:cursor-not-allowed border-none bg-transparent p-0 leading-[0] cursor-pointer transition-colors overflow-hidden">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"></path></svg>
+        </button>
+        <span id="slide-counter" data-format="compact" class="font-normal text-black dark:text-gray-200 tabular-nums select-none" style="font-size:15px;line-height:20px;"></span>
+        <button id="next-slide" class="flex items-center justify-center h-8 w-8 text-black dark:text-gray-200 disabled:opacity-30 disabled:cursor-not-allowed border-none bg-transparent p-0 leading-[0] cursor-pointer transition-colors overflow-hidden">
+            <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"></path></svg>
+        </button>
+    </div>
+    <button id="theme-toggle" class="select-none bg-white/50 dark:bg-gray-800/50 backdrop-blur-sm p-2 rounded-full shadow-md text-gray-700 dark:text-gray-300 hover:text-black dark:hover:text-white transition-all duration-300 z-20 border-none leading-[0] cursor-pointer">
+        <svg id="theme-toggle-dark-icon" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M17.293 13.293A8 8 0 016.707 2.707a8.001 8.001 0 1010.586 10.586z"></path></svg>
+        <svg id="theme-toggle-light-icon" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 -960 960 960"><path d="M480-280q-83 0-141.5-58.5T280-480q0-83 58.5-141.5T480-680q83 0 141.5 58.5T680-480q0 83-58.5 141.5T480-280ZM200-440H40v-80h160v80Zm720 0H760v-80h160v80ZM440-760v-160h80v160h-80Zm0 720v-160h80v160h-80ZM256-650l-101-97 57-59 96 100-52 56Zm492 496-97-101 53-55 101 97-57 59Zm-98-550 97-101 59 57-100 96-56-52ZM154-212l101-97 55 53-97 101-59-57Z"></path></svg>
+    </button>
+</div>
+
+<div id="slideshow-holder"><div id="slideshow-wrapper"><div class="slide-container" id="slide1" style="width:1280px;height:720px;margin:0;padding:64px 80px;box-sizing:border-box;overflow:hidden;background:#002855;display:flex;flex-direction:column;justify-content:center;">
+    <p contenteditable="true" style="font-family:&#39;JetBrains Mono&#39;,monospace;font-size:15px;font-weight:700;color:#FF6B00;letter-spacing:1.5px;text-transform:uppercase;margin:0 0 20px 0;">
+      ARQUITETURA DE SOFTWARE • SISTEMA ESPAÇO KIDS
+    </p>
+    <h1 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:56px;font-weight:800;color:#FFFFFF;line-height:1.15;max-width:860px;margin:0;">
+      SQL (MySQL) vs. Google Sheets
+    </h1>
+    <p contenteditable="true" style="font-family:&#39;Inter&#39;,sans-serif;font-size:22px;color:#CBD5E1;line-height:1.5;max-width:740px;margin:24px 0 0 0;">
+      Diferenças estruturais entre o backend em Node.js com banco relacional e a versão serverless em Google Apps Script.
+    </p>
+    <div style="width:72px;height:4px;background:#FF6B00;margin:36px 0 0 0;"></div>
+  </div><div class="slide-container" id="slide2" style="width:1280px;height:720px;margin:0;padding:64px 80px;box-sizing:border-box;overflow:hidden;background:#F8FAFC;display:flex;flex-direction:column;justify-content:center;">
+    <div style="width:56px;height:4px;background:#0056B3;margin:0 0 24px 0;"></div>
+    <p contenteditable="true" style="font-family:&#39;JetBrains Mono&#39;,monospace;font-size:16px;font-weight:700;color:#0056B3;margin:0 0 12px 0;">
+      SEÇÃO 01
+    </p>
+    <h2 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:46px;font-weight:800;color:#0F172A;line-height:1.2;max-width:780px;margin:0;">
+      Infraestrutura e Armazenamento
+    </h2>
+    <p contenteditable="true" style="font-family:&#39;Inter&#39;,sans-serif;font-size:20px;color:#475569;margin:18px 0 0 0;max-width:640px;">
+      Como cada arquitetura organiza servidores, tabelas e persistência.
+    </p>
+  </div><div class="slide-container" id="slide3" style="width:1280px;height:720px;margin:0;padding:48px 64px;box-sizing:border-box;overflow:hidden;background:#FFFFFF;display:flex;flex-direction:column;">
+    <h2 class="slide-title" contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:32px;font-weight:800;color:#0F172A;margin:0 0 32px 0;line-height:1.2;">
+      Comparativo de Stack Tecnológica
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <!-- Coluna SQL -->
+      <div style="flex:1 1 0;display:flex;flex-direction:column;gap:20px;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <i class="fa-solid fa-database" style="font-size:28px;color:#0056B3;"></i>
+          <h3 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:26px;font-weight:700;color:#0056B3;">
+            Versão SQL (server.js)
+          </h3>
+        </div>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:16px;font-size:19px;color:#334155;">
+          <li contenteditable="true"><b>Servidor:</b> Node.js com framework Express.</li>
+          <li contenteditable="true"><b>Banco:</b> MySQL relacional via pool de conexões.</li>
+          <li contenteditable="true"><b>Esquema:</b> Tipagem estrita definida em kidsDB.sql.</li>
+          <li contenteditable="true"><b>Hospedagem:</b> Servidor local ou VPS dedicada.</li>
+        </ul>
+      </div>
+
+      <!-- Divisor Vertical -->
+      <div style="width:2px;height:320px;background:#E2E8F0;"></div>
+
+      <!-- Coluna Google Sheets -->
+      <div style="flex:1 1 0;display:flex;flex-direction:column;gap:20px;">
+        <div style="display:flex;align-items:center;gap:14px;">
+          <i class="fa-solid fa-table" style="font-size:28px;color:#FF6B00;"></i>
+          <h3 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:26px;font-weight:700;color:#FF6B00;">
+            Versão Sheets (codigo.gs)
+          </h3>
+        </div>
+        <ul style="list-style:none;display:flex;flex-direction:column;gap:16px;font-size:19px;color:#334155;">
+          <li contenteditable="true"><b>Servidor:</b> Google Apps Script na nuvem.</li>
+          <li contenteditable="true"><b>Banco:</b> Abas de planilha Google Sheets.</li>
+          <li contenteditable="true"><b>Esquema:</b> Cabeçalhos dinâmicos na linha 1.</li>
+          <li contenteditable="true"><b>Hospedagem:</b> Serverless gratuito via Web App.</li>
+        </ul>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide4" style="width:1280px;height:720px;margin:0;padding:48px 64px;box-sizing:border-box;overflow:hidden;background:#F8FAFC;display:flex;flex-direction:column;">
+    <h2 class="slide-title" contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:32px;font-weight:800;color:#0F172A;margin:0 0 24px 0;line-height:1.2;">
+      Modelagem e Integridade no Banco
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;justify-content:center;gap:28px;width:100%;">
+      <div style="background:#FFFFFF;border-radius:14px;padding:32px 28px;flex:1 1 0;box-shadow:0 4px 16px rgba(15,23,42,0.05);">
+        <i class="fa-solid fa-key" style="font-size:28px;color:#0056B3;margin-bottom:16px;display:block;"></i>
+        <h3 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:22px;font-weight:700;color:#0F172A;margin:0 0 10px 0;">
+          Chaves Primárias
+        </h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;margin:0;">
+          AUTO_INCREMENT nativo contra varredura proximoId().
+        </p>
+      </div>
+
+      <div style="background:#FFFFFF;border-radius:14px;padding:32px 28px;flex:1 1 0;box-shadow:0 4px 16px rgba(15,23,42,0.05);">
+        <i class="fa-solid fa-link" style="font-size:28px;color:#FF6B00;margin-bottom:16px;display:block;"></i>
+        <h3 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:22px;font-weight:700;color:#0F172A;margin:0 0 10px 0;">
+          Relacionamentos 1:N
+        </h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;margin:0;">
+          Foreign Keys reais contra junção em memória.
+        </p>
+      </div>
+
+      <div style="background:#FFFFFF;border-radius:14px;padding:32px 28px;flex:1 1 0;box-shadow:0 4px 16px rgba(15,23,42,0.05);">
+        <i class="fa-solid fa-bolt" style="font-size:28px;color:#0056B3;margin-bottom:16px;display:block;"></i>
+        <h3 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:22px;font-weight:700;color:#0F172A;margin:0 0 10px 0;">
+          Consultas de Emergência
+        </h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;margin:0;">
+          JOIN indexado no SQL contra filtro JS.
+        </p>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide5" style="width:1280px;height:720px;margin:0;padding:48px 64px;box-sizing:border-box;overflow:hidden;background:#FFFFFF;display:flex;flex-direction:column;">
+    <h2 class="slide-title" contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:32px;font-weight:800;color:#0F172A;margin:0 0 28px 0;line-height:1.2;">
+      Protocolo de Comunicação e Rotas
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:48px;">
+      <!-- Esquerda: Bloco Visual Comparativo -->
+      <div style="flex:1 1 0;background:#F1F5F9;border-radius:14px;padding:32px;display:flex;flex-direction:column;gap:20px;">
+        <div>
+          <p contenteditable="true" style="font-family:&#39;JetBrains Mono&#39;,monospace;font-size:15px;font-weight:700;color:#0056B3;margin:0 0 6px 0;">
+            API REST (server.js)
+          </p>
+          <p contenteditable="true" style="font-family:&#39;JetBrains Mono&#39;,monospace;font-size:17px;color:#0F172A;margin:0;">
+            GET • POST • PUT /api/checkout/:id
+          </p>
+        </div>
+        <div style="height:1px;background:#CBD5E1;"></div>
+        <div>
+          <p contenteditable="true" style="font-family:&#39;JetBrains Mono&#39;,monospace;font-size:15px;font-weight:700;color:#FF6B00;margin:0 0 6px 0;">
+            RPC WEB APP (codigo.gs)
+          </p>
+          <p contenteditable="true" style="font-family:&#39;JetBrains Mono&#39;,monospace;font-size:17px;color:#0F172A;margin:0;">
+            doGet(e) • doPost(e) via action
+          </p>
+        </div>
+      </div>
+
+      <!-- Direita: Explicação Objetiva -->
+      <div style="flex:1 1 0;display:flex;flex-direction:column;gap:18px;">
+        <h3 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:24px;font-weight:700;color:#0F172A;">
+          Semântica HTTP vs. Roteamento por Ação
+        </h3>
+        <p contenteditable="true" style="font-size:19px;color:#334155;line-height:1.5;">
+          O <b>server.js</b> utiliza rotas REST dedicadas e status HTTP reais (201, 400, 404, 500) com cabeçalho <code>application/json</code>.
+        </p>
+        <p contenteditable="true" style="font-size:19px;color:#334155;line-height:1.5;">
+          O <b>codigo.gs</b> centraliza tudo em <code>doPost</code> usando <code>text/plain</code> para contornar restrições de CORS do Google.
+        </p>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide6" style="width:1280px;height:720px;margin:0;padding:48px 64px;box-sizing:border-box;overflow:hidden;background:#F8FAFC;display:flex;flex-direction:column;">
+    <h2 class="slide-title" contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:32px;font-weight:800;color:#0F172A;margin:0 0 24px 0;line-height:1.2;">
+      Mapeamento de Operações
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;">
+      <table style="width:100%;border-collapse:collapse;background:#FFFFFF;border-radius:12px;overflow:hidden;box-shadow:0 4px 16px rgba(15,23,42,0.04);">
+        <thead>
+          <tr style="background:#003570;color:#FFFFFF;text-align:left;font-size:18px;">
+            <th contenteditable="true" style="padding:16px 20px;">Operação</th>
+            <th contenteditable="true" style="padding:16px 20px;">server.js (SQL)</th>
+            <th contenteditable="true" style="padding:16px 20px;">codigo.gs (Sheets)</th>
+          </tr>
+        </thead>
+        <tbody style="font-size:18px;color:#1E293B;">
+          <tr style="border-bottom:1px solid #E2E8F0;">
+            <td contenteditable="true" style="padding:15px 20px;font-weight:600;">Carregar Dados</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">GET /api/dados</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">doGet (?action=dados)</td>
+          </tr>
+          <tr style="border-bottom:1px solid #E2E8F0;background:#F8FAFC;">
+            <td contenteditable="true" style="padding:15px 20px;font-weight:600;">Novo Responsável</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">POST /api/responsaveis</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">action: cadastrarResponsavel</td>
+          </tr>
+          <tr style="border-bottom:1px solid #E2E8F0;">
+            <td contenteditable="true" style="padding:15px 20px;font-weight:600;">Nova Criança</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">POST /api/criancas</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">action: cadastrarCrianca</td>
+          </tr>
+          <tr style="border-bottom:1px solid #E2E8F0;background:#F8FAFC;">
+            <td contenteditable="true" style="padding:15px 20px;font-weight:600;">Check-in</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">POST /api/checkin</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">action: registrarCheckin</td>
+          </tr>
+          <tr>
+            <td contenteditable="true" style="padding:15px 20px;font-weight:600;">Check-out</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">PUT /api/checkout/:id</td>
+            <td contenteditable="true" style="padding:15px 20px;font-family:&#39;JetBrains Mono&#39;,monospace;">action: confirmarCheckout</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </div><div class="slide-container" id="slide7" style="width:1280px;height:720px;margin:0;padding:48px 64px;box-sizing:border-box;overflow:hidden;background:#FFFFFF;display:flex;flex-direction:column;">
+    <h2 class="slide-title" contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:32px;font-weight:800;color:#0F172A;margin:0 0 24px 0;line-height:1.2;">
+      Controle de Concorrência e Atomicidade
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;gap:24px;">
+      <!-- Passo 1 -->
+      <div style="flex:1 1 0;display:flex;flex-direction:column;gap:12px;">
+        <div style="width:44px;height:44px;border-radius:50%;background:#0056B3;color:#FFFFFF;font-weight:700;font-size:19px;display:flex;align-items:center;justify-content:center;">1</div>
+        <h3 contenteditable="true" style="font-size:20px;font-weight:700;color:#0F172A;">Bloqueio de Escrita</h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;">MySQL usa transações; Sheets usa LockService.</p>
+      </div>
+      <!-- Passo 2 -->
+      <div style="flex:1 1 0;display:flex;flex-direction:column;gap:12px;">
+        <div style="width:44px;height:44px;border-radius:50%;background:#0056B3;color:#FFFFFF;font-weight:700;font-size:19px;display:flex;align-items:center;justify-content:center;">2</div>
+        <h3 contenteditable="true" style="font-size:20px;font-weight:700;color:#0F172A;">Validação Duplicada</h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;">Normalização de CPF e nome nos dois.</p>
+      </div>
+      <!-- Passo 3 -->
+      <div style="flex:1 1 0;display:flex;flex-direction:column;gap:12px;">
+        <div style="width:44px;height:44px;border-radius:50%;background:#FF6B00;color:#FFFFFF;font-weight:700;font-size:19px;display:flex;align-items:center;justify-content:center;">3</div>
+        <h3 contenteditable="true" style="font-size:20px;font-weight:700;color:#0F172A;">Reversão de Falhas</h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;">SQL faz rollback; Sheets não desfaz linhas.</p>
+      </div>
+      <!-- Passo 4 -->
+      <div style="flex:1 1 0;display:flex;flex-direction:column;gap:12px;">
+        <div style="width:44px;height:44px;border-radius:50%;background:#FF6B00;color:#FFFFFF;font-weight:700;font-size:19px;display:flex;align-items:center;justify-content:center;">4</div>
+        <h3 contenteditable="true" style="font-size:20px;font-weight:700;color:#0F172A;">Auditoria de IP</h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;">SQL captura IP via socket ou frontend.</p>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide8" style="width:1280px;height:720px;margin:0;padding:48px 64px;box-sizing:border-box;overflow:hidden;background:#F8FAFC;display:flex;flex-direction:column;">
+    <h2 class="slide-title" contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:32px;font-weight:800;color:#0F172A;margin:0 0 28px 0;line-height:1.2;">
+      Capacidade Operacional Comparada
+    </h2>
+    <div id="chart-container" class="chart-box" style="flex-grow:1;display:flex;flex-direction:column;justify-content:center;gap:28px;width:100%;">
+      <!-- Barra 1: Velocidade de Resposta -->
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;font-size:18px;font-weight:600;color:#0F172A;">
+          <span contenteditable="true">Velocidade de Resposta (Consultas e Check-in)</span>
+          <span contenteditable="true" style="color:#0056B3;">SQL: ~15ms • Sheets: ~1.200ms</span>
+        </div>
+        <div style="width:100%;height:28px;background:#E2E8F0;border-radius:6px;overflow:hidden;display:flex;">
+          <div style="width:92%;height:100%;background:#0056B3;"></div>
+        </div>
+        <div style="width:100%;height:28px;background:#E2E8F0;border-radius:6px;overflow:hidden;display:flex;">
+          <div style="width:35%;height:100%;background:#FF6B00;"></div>
+        </div>
+      </div>
+
+      <!-- Barra 2: Volume de Registros -->
+      <div style="display:flex;flex-direction:column;gap:8px;">
+        <div style="display:flex;justify-content:space-between;font-size:18px;font-weight:600;color:#0F172A;">
+          <span contenteditable="true">Capacidade de Volume Simultâneo</span>
+          <span contenteditable="true" style="color:#0056B3;">SQL: Milhões de linhas • Sheets: Até ~50 mil linhas</span>
+        </div>
+        <div style="width:100%;height:28px;background:#E2E8F0;border-radius:6px;overflow:hidden;display:flex;">
+          <div style="width:98%;height:100%;background:#0056B3;"></div>
+        </div>
+        <div style="width:100%;height:28px;background:#E2E8F0;border-radius:6px;overflow:hidden;display:flex;">
+          <div style="width:28%;height:100%;background:#FF6B00;"></div>
+        </div>
+      </div>
+
+      <!-- Legenda -->
+      <div style="display:flex;gap:32px;font-size:16px;font-weight:600;color:#334155;margin-top:8px;">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div style="width:16px;height:16px;background:#0056B3;border-radius:3px;"></div>
+          <span contenteditable="true">Node.js + MySQL (server.js)</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <div style="width:16px;height:16px;background:#FF6B00;border-radius:3px;"></div>
+          <span contenteditable="true">Google Apps Script + Sheets (codigo.gs)</span>
+        </div>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide9" style="width:1280px;height:720px;margin:0;padding:48px 64px;box-sizing:border-box;overflow:hidden;background:#FFFFFF;display:flex;flex-direction:column;">
+    <h2 class="slide-title" contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:32px;font-weight:800;color:#0F172A;margin:0 0 24px 0;line-height:1.2;">
+      Adaptações no Frontend (script.js)
+    </h2>
+    <div style="flex-grow:1;display:flex;align-items:center;justify-content:center;gap:32px;width:100%;">
+      <div style="background:#F8FAFC;border-radius:14px;padding:36px 32px;flex:1 1 0;">
+        <i class="fa-solid fa-server" style="font-size:30px;color:#0056B3;margin-bottom:18px;display:block;"></i>
+        <h3 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:24px;font-weight:700;color:#0F172A;margin:0 0 12px 0;">
+          script.js (Modo SQL)
+        </h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;margin:0;">
+          Consome API REST local com busca direta no servidor.
+        </p>
+      </div>
+
+      <div style="background:#F8FAFC;border-radius:14px;padding:36px 32px;flex:1 1 0;">
+        <i class="fa-solid fa-cloud" style="font-size:30px;color:#FF6B00;margin-bottom:18px;display:block;"></i>
+        <h3 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:24px;font-weight:700;color:#0F172A;margin:0 0 12px 0;">
+          script.js (Modo Sheets)
+        </h3>
+        <p contenteditable="true" style="font-size:18px;color:#475569;margin:0;">
+          Envia ações via POST e filtra emergência localmente.
+        </p>
+      </div>
+    </div>
+  </div><div class="slide-container" id="slide10" style="width:1280px;height:720px;margin:0;padding:64px;box-sizing:border-box;overflow:hidden;background:#002855;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;">
+    <p contenteditable="true" style="font-family:&#39;JetBrains Mono&#39;,monospace;font-size:15px;font-weight:700;color:#FF6B00;letter-spacing:1.5px;text-transform:uppercase;margin:0 0 16px 0;">
+      SÍNTESE DE ESCOLHA
+    </p>
+    <h2 contenteditable="true" style="font-family:&#39;Plus Jakarta Sans&#39;,sans-serif;font-size:46px;font-weight:800;color:#FFFFFF;line-height:1.2;max-width:820px;margin:0;">
+      Mesma Experiência, Motores Complementares
+    </h2>
+    <p contenteditable="true" style="font-family:&#39;Inter&#39;,sans-serif;font-size:21px;color:#CBD5E1;line-height:1.5;max-width:720px;margin:24px 0 0 0;">
+      Use Google Sheets para implantação rápida sem servidor; escolha MySQL para grandes eventos com alta concorrência e integridade ACID.
+    </p>
+    <div style="width:64px;height:4px;background:#FF6B00;margin:32px 0 0 0;"></div>
+  </div></div></div><script>/**
+ * Fetches an image blob using a method that attempts to bypass CORS issues
+ * by adding 'alr=yes' to the URL and following redirects.
+ * @param {string} urlString
+ * @return {!Promise<!Blob>}
+ */
+async function fetchFifeImageBlobUsingAlr(urlString) {
+  if (urlString.startsWith('blob:') || urlString.startsWith('data:')) {
+    throw new Error('Input URL is already a blob or data URL.');
+  }
+  let url = new URL(urlString, window.location.href);
+  url.searchParams.set('alr', 'yes');
+  for (let i = 0; i < 5; i++) {
+    const response = await fetch(url.toString(), {credentials: 'include'});
+    if (!response.ok) {
+      throw new Error(`Fetch received not OK response: ${response.status}`);
+    }
+    if (!response.headers.get('content-type')?.startsWith('text/plain')) {
+      const blob = await response.blob();
+      if (blob.size > 0 && blob.type.startsWith('image/')) {
+        return blob;
+      }
+      throw new Error('Fetched blob is not a valid image.');
+    }
+    url = new URL(await response.text());
+  }
+  throw new Error('Exceeded maximum number of redirects.');
+}
+
+/**
+ * Updates image sources using ALR.
+ * @return {!Promise<void>}
+ */
+async function updateImageSourcesUsingAlr() {
+  // Use Promise.all to handle all updates concurrently for better performance.
+  await Promise.all(
+      Array.from(document.querySelectorAll('img'), async (img) => {
+        // Only proceed if the img tag has a valid 'src' attribute with a
+        // googleusercontent URL.
+        if (img.src && img.src.includes('googleusercontent')) {
+          try {
+            const blob = await fetchFifeImageBlobUsingAlr(img.src);
+            // Create a new URL from the Blob and set it as the image's source.
+            img.src = URL.createObjectURL(blob);
+          } catch (error) {
+            // Do nothing.
+          }
+        }
+      }));
+}
+
+/**
+ * Updates background images using ALR.
+ * @return {!Promise<void>}
+ */
+async function updateBackgroundImagesUsingAlr() {
+  // Find all elements with a googleusercontent background image.
+  const elementsToProcess =
+      document.querySelectorAll('[style*="googleusercontent"]');
+  const urlRegex = /url\((['"]?)(https?:\/\/.*?googleusercontent.*?)\1\)/;
+
+  await Promise.all(Array.from(elementsToProcess, async (element) => {
+    const backgroundImage = element.style.backgroundImage;
+    const match = backgroundImage.match(urlRegex);
+
+    if (match && match[2]) {
+      const originalUrl = match[2];
+      try {
+        const blob = await fetchFifeImageBlobUsingAlr(originalUrl);
+        const blobUrl = URL.createObjectURL(blob);
+
+        // Directly update the element's style property.
+        element.style.backgroundImage =
+            backgroundImage.replace(originalUrl, blobUrl);
+      } catch (error) {
+        // Do nothing.
+      }
+    }
+  }));
+}
+
+// --- SLIDESHOW LOGIC ---
+/**
+ * Initializes the slideshow UI logic.
+ */
+function initializeSlideshowUi() {
+  const slides = document.querySelectorAll('.slide-container');
+  const prevButton = document.getElementById('prev-slide');
+  const nextButton = document.getElementById('next-slide');
+  const slideCounter = document.getElementById('slide-counter');
+  let currentSlide = 0;
+
+  function updateUi() {
+    slides.forEach((slide, index) => {
+      slide.classList.toggle('active', index === currentSlide);
+    });
+    prevButton.disabled = currentSlide === 0;
+    nextButton.disabled = currentSlide === slides.length - 1;
+    slideCounter.textContent = slideCounter.dataset.format === 'compact'
+        ? `${currentSlide + 1} of ${slides.length}`
+        : `Slide ${currentSlide + 1} of ${slides.length}`;
+  }
+
+  function showNextSlide() {
+    if (currentSlide < slides.length - 1) {
+      currentSlide++;
+      updateUi();
+    }
+  }
+
+  function showPrevSlide() {
+    if (currentSlide > 0) {
+      currentSlide--;
+      updateUi();
+    }
+  }
+
+  nextButton.addEventListener('click', showNextSlide);
+  prevButton.addEventListener('click', showPrevSlide);
+  document.addEventListener('keydown', (e) => {
+    // Don't intercept arrow keys when the user is editing text.
+    const el = e.target;
+    if (el.isContentEditable || el.tagName === 'INPUT' ||
+        el.tagName === 'TEXTAREA') {
+      return;
+    }
+    if (e.key === 'ArrowRight') {
+      showNextSlide();
+    } else if (e.key === 'ArrowLeft') {
+      showPrevSlide();
+    }
+  });
+
+  const themeToggleBtn = document.getElementById('theme-toggle');
+  const darkIcon = document.getElementById('theme-toggle-dark-icon');
+  const lightIcon = document.getElementById('theme-toggle-light-icon');
+  const htmlEl = document.documentElement;
+
+  function setTheme(isDark) {
+    htmlEl.classList.toggle('dark', isDark);
+    darkIcon.classList.toggle('hidden', isDark);
+    lightIcon.classList.toggle('hidden', !isDark);
+    localStorage.setItem('color-theme', isDark ? 'dark' : 'light');
+  }
+  const isDarkMode = localStorage.getItem('color-theme') === 'dark' ||
+      (!('color-theme' in localStorage) &&
+       window.matchMedia('(prefers-color-scheme: dark)').matches);
+  setTheme(isDarkMode);
+  themeToggleBtn.addEventListener(
+      'click', () => setTheme(!htmlEl.classList.contains('dark')));
+
+  function updateScale() {
+    const baseWidth = 1280;
+    const baseHeight = 720;
+    const slideshowWrapper = document.getElementById('slideshow-wrapper');
+    const slideshowHolder = document.getElementById('slideshow-holder');
+
+    // Subtract padding to get the actual content area dimensions.
+    const holderStyle = getComputedStyle(slideshowHolder);
+    const paddingX = parseFloat(holderStyle.paddingLeft) +
+        parseFloat(holderStyle.paddingRight);
+    const paddingY = parseFloat(holderStyle.paddingTop) +
+        parseFloat(holderStyle.paddingBottom);
+    const availableWidth = slideshowHolder.clientWidth - paddingX;
+    const availableHeight = slideshowHolder.clientHeight - paddingY;
+
+    // Calculate the scale ratio based on both width and height.
+    const scaleX = availableWidth / baseWidth;
+    const scaleY = availableHeight / baseHeight;
+
+    // Use the smaller of the two ratios to ensure it fits.
+    const finalScale = Math.min(scaleX, scaleY);
+
+    // CSS zoom scales both visual appearance and layout box size,
+    // unlike transform:scale() which only affects visual rendering.
+    slideshowWrapper.style.zoom = finalScale;
+  }
+
+  updateUi();
+  updateScale();
+  window.addEventListener('resize', updateScale);
+}
+
+document.addEventListener('DOMContentLoaded', async function() {
+  await Promise.all(
+      [updateImageSourcesUsingAlr(), updateBackgroundImagesUsingAlr()]);
+  initializeSlideshowUi();
+});
+</script></body></html>
