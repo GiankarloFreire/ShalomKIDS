@@ -3,8 +3,10 @@ const API_URL = 'http://localhost:3000/api';
 let db = {
     responsaveis: [],
     responsaveis_emails: [],
+    responsaveis_telefones: [],
     termos_adesao: [],
     criancas: [],
+    criancas_responsaveis: [],
     eventos: [],
     presenca_espaco_kids: []
 };
@@ -17,7 +19,6 @@ async function obterIPMaquina() {
         'https://api.ipify.org?format=json',
         'https://api64.ipify.org?format=json'
     ];
-
     for (const url of servicos) {
         try {
             const controller = new AbortController();
@@ -70,6 +71,7 @@ function exibirAlertaBloqueio(mensagem, titulo = 'Ação Não Permitida') {
     const modal = document.getElementById('modal-alerta');
     const texto = document.getElementById('modal-alerta-texto');
     const tituloEl = modal?.querySelector('h3');
+
     if (modal && texto) {
         if (tituloEl) {
             const svg = tituloEl.querySelector('svg');
@@ -152,7 +154,7 @@ function gerarHashSimulado(base = '') {
 }
 
 // ============================================================================
-// CARREGAMENTO DE DADOS DO MYSQL (COM ANTI-CACHE)
+// CARREGAMENTO DE DADOS DO MYSQL
 // ============================================================================
 async function carregarBancoDoServidor() {
     try {
@@ -173,6 +175,12 @@ async function carregarBancoDoServidor() {
             id_responsavel: Number(e.id_responsavel)
         }));
 
+        db.responsaveis_telefones = (dadosRecebidos.responsaveis_telefones || []).map(t => ({
+            ...t,
+            id_telefone: Number(t.id_telefone),
+            id_responsavel: Number(t.id_responsavel)
+        }));
+
         db.termos_adesao = (dadosRecebidos.termos_adesao || []).map(t => ({
             ...t,
             id_termo: Number(t.id_termo),
@@ -183,9 +191,17 @@ async function carregarBancoDoServidor() {
         db.criancas = (dadosRecebidos.criancas || []).map(c => ({
             ...c,
             id_crianca: Number(c.id_crianca),
-            id_responsavel_principal: Number(c.id_responsavel_principal),
+            id_responsavel_principal: c.id_responsavel_principal ? Number(c.id_responsavel_principal) : null,
+            parentesco: c.parentesco || '',
             data_nascimento: c.data_nascimento ? String(c.data_nascimento).split('T')[0] : '',
             shalom: c.shalom || 'Não é do Shalom'
+        }));
+
+        db.criancas_responsaveis = (dadosRecebidos.criancas_responsaveis || []).map(cr => ({
+            ...cr,
+            id_crianca: Number(cr.id_crianca),
+            id_responsavel: Number(cr.id_responsavel),
+            is_principal: Boolean(cr.is_principal)
         }));
 
         db.eventos = (dadosRecebidos.eventos || []).map(ev => ({
@@ -211,9 +227,7 @@ async function carregarBancoDoServidor() {
     }
 }
 
-// ============================================================================
-// ATUALIZAÇÃO DA INTERFACE (INDICADORES, SELECTS E TABELAS)
-// ============================================================================
+
 function atualizarTudo() {
     atualizarEstatisticas();
     atualizarSelects();
@@ -246,7 +260,7 @@ function atualizarSelects() {
 
     const optsEventos = db.eventos.map(e => ({ value: e.id_evento, label: e.nome_evento }));
     const optsCriancas = db.criancas.map(c => ({ value: c.id_crianca, label: `${c.nome} (${calcularIdade(c.data_nascimento)} anos)` }));
-    const optsResponsaveis = db.responsaveis.map(r => ({ value: r.id_responsavel, label: `${r.nome} (${r.parentesco})` }));
+    const optsResponsaveis = db.responsaveis.map(r => ({ value: r.id_responsavel, label: r.nome }));
 
     preencher('checkin-evento', optsEventos, 'Nenhum evento cadastrado');
     preencher('filtro-evento-presenca', optsEventos, 'Nenhum evento cadastrado');
@@ -328,6 +342,7 @@ function renderizarTabelaResponsaveis() {
             .filter(e => Number(e.id_responsavel) === Number(r.id_responsavel))
             .map(e => escaparHTML(e.email))
             .join('<br>');
+
         const termo = db.termos_adesao.find(t => Number(t.id_responsavel) === Number(r.id_responsavel));
         const endereco = [r.logradouro, r.numero, r.bairro, r.cidade, r.uf].filter(Boolean).join(', ');
         const infoIP = termo && termo.ip_assinatura ? `<br><small style="color: var(--texto-suave); font-family: monospace;">IP: ${escaparHTML(termo.ip_assinatura)}</small>` : '';
@@ -335,9 +350,9 @@ function renderizarTabelaResponsaveis() {
         return `
             <tr>
                 <td>#${r.id_responsavel}</td>
-                <td><strong>${escaparHTML(r.nome)}</strong><br><small style="color: var(--texto-suave);">${escaparHTML(r.parentesco)}</small></td>
+                <td><strong>${escaparHTML(r.nome)}</strong></td>
                 <td>${escaparHTML(r.cpf)}</td>
-                <td>${escaparHTML(r.telefone)}</td>
+                <td>${escaparHTML(r.telefone || '-')}</td>
                 <td>${emails || '-'}</td>
                 <td>${escaparHTML(endereco || '-')}</td>
                 <td>${termo ? `<span class="badge badge-sucesso">${escaparHTML(termo.tipo_assinatura)}</span>${infoIP}` : '<span class="badge badge-alerta">Pendente</span>'}</td>
@@ -363,6 +378,10 @@ function renderizarTabelaCriancas() {
             ? '<span class="badge badge-laranja">É do Shalom</span>'
             : '<span class="badge badge-azul">Não é do Shalom</span>';
 
+        const textoResp = resp
+            ? escaparHTML(`${resp.nome}${c.parentesco ? ' (' + c.parentesco + ')' : ''}`)
+            : '-';
+
         return `
             <tr>
                 <td>#${c.id_crianca}</td>
@@ -370,7 +389,7 @@ function renderizarTabelaCriancas() {
                 <td>${calcularIdade(c.data_nascimento)} anos <small style="color: var(--texto-suave);">(${escaparHTML(c.data_nascimento)})</small></td>
                 <td><span class="badge badge-azul">${escaparHTML(c.tipo_sanguineo || 'N/I')}</span></td>
                 <td>${badgeShalom}</td>
-                <td>${resp ? escaparHTML(`${resp.nome} (${resp.parentesco})`) : '-'}</td>
+                <td>${textoResp}</td>
                 <td>${saude ? `<span class="badge badge-alerta">${escaparHTML(saude)}</span>` : '<span style="color: var(--texto-suave);">Sem observações</span>'}</td>
             </tr>
         `;
@@ -433,7 +452,7 @@ async function executarBuscaEmergencia() {
                     necessidades_especiais: c.necessidades_especiais,
                     observacoes_medicas: c.observacoes_medicas,
                     nome_responsavel: r.nome,
-                    parentesco: r.parentesco,
+                    parentesco: c.parentesco,
                     telefone: r.telefone,
                     pulseira_identificacao: p.pulseira_identificacao
                 };
@@ -456,7 +475,7 @@ async function executarBuscaEmergencia() {
                 <span class="badge badge-laranja">${escaparHTML(r.pulseira_identificacao)}</span>
             </h4>
             <div class="alerta-item"><strong>Responsável:</strong> ${escaparHTML(r.nome_responsavel)} (${escaparHTML(r.parentesco || '-')})</div>
-            <div class="alerta-item"><strong>Telefone:</strong> ${escaparHTML(r.telefone)}</div>
+            <div class="alerta-item"><strong>Telefone:</strong> ${escaparHTML(r.telefone || '-')}</div>
             <div class="alerta-item"><strong>Tipo Sanguíneo:</strong> ${escaparHTML(r.tipo_sanguineo || 'Não informado')}</div>
             ${r.alergias ? `<div class="alerta-destaque">Alergias: ${escaparHTML(r.alergias)}</div>` : ''}
             ${r.necessidades_especiais ? `<div class="alerta-destaque">Necessidades Especiais: ${escaparHTML(r.necessidades_especiais)}</div>` : ''}
@@ -466,12 +485,11 @@ async function executarBuscaEmergencia() {
 }
 
 // ============================================================================
-// CONTROLES DE FORMULÁRIO (E-MAILS, TERMO E MODAL CHECK-OUT)
+// CONTROLES DE FORMULÁRIO (E-MAILS, TERMO E CHECK-OUT)
 // ============================================================================
 function adicionarCampoEmail() {
     const lista = document.getElementById('lista-inputs-emails');
     if (!lista) return;
-
     const row = document.createElement('div');
     row.className = 'email-item-row';
     row.innerHTML = `
@@ -500,8 +518,8 @@ function alternarHashTermo() {
 function abrirModalCheckout(idPresenca) {
     const presenca = db.presenca_espaco_kids.find(p => Number(p.id_presenca) === Number(idPresenca));
     if (!presenca) return;
-
     const crianca = db.criancas.find(c => Number(c.id_crianca) === Number(presenca.id_crianca)) || {};
+
     document.getElementById('checkout-id-presenca').value = idPresenca;
     document.getElementById('checkout-info-crianca').innerHTML =
         `<strong>Criança:</strong> ${escaparHTML(crianca.nome || '-')} &bull; <strong>Pulseira:</strong> ${escaparHTML(presenca.pulseira_identificacao || '-')}`;
@@ -547,15 +565,19 @@ async function cadastrarResponsavel(event) {
         // Captura o IP público (se disponível; caso contrário o server.js usa o IP da requisição)
         const ipMaquina = await obterIPMaquina();
 
-        const emails = Array.from(document.querySelectorAll('.input-email-resp')).map(i => i.value.trim()).filter(Boolean);
+        const emails = Array.from(document.querySelectorAll('.input-email-resp'))
+            .map(i => i.value.trim())
+            .filter(Boolean);
+
         const tipo_assinatura = document.getElementById('termo-tipo').value;
-        const hash_assinatura_digital = tipo_assinatura === 'DIGITAL' ? (document.getElementById('termo-hash').value || gerarHashSimulado(cpf)) : null;
+        const hash_assinatura_digital = tipo_assinatura === 'DIGITAL'
+            ? (document.getElementById('termo-hash').value || gerarHashSimulado(cpf))
+            : null;
 
         const payload = {
             nome: nomeDigitado,
             cpf,
             telefone: document.getElementById('resp-telefone').value.trim(),
-            parentesco: document.getElementById('resp-parentesco').value,
             logradouro: document.getElementById('resp-logradouro').value.trim(),
             numero: document.getElementById('resp-numero').value.trim(),
             bairro: document.getElementById('resp-bairro').value.trim(),
@@ -574,8 +596,8 @@ async function cadastrarResponsavel(event) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
-        const data = await res.json();
 
+        const data = await res.json();
         if (!res.ok) {
             throw new Error(data.erro || 'Erro ao cadastrar responsável.');
         }
@@ -601,6 +623,7 @@ async function cadastrarCrianca(event) {
 
     try {
         const idResp = Number(document.getElementById('crianca-responsavel').value);
+        const parentesco = document.getElementById('crianca-parentesco').value;
         const nomeDigitado = document.getElementById('crianca-nome').value.trim();
         const dataNasc = document.getElementById('crianca-nascimento').value;
         const nomeNorm = normalizarTexto(nomeDigitado);
@@ -620,6 +643,7 @@ async function cadastrarCrianca(event) {
 
         const payload = {
             id_responsavel_principal: idResp,
+            parentesco,
             nome: nomeDigitado,
             data_nascimento: dataNasc,
             tipo_sanguineo: document.getElementById('crianca-sangue').value,
@@ -634,8 +658,8 @@ async function cadastrarCrianca(event) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
-        const data = await res.json();
 
+        const data = await res.json();
         if (!res.ok) {
             throw new Error(data.erro || 'Erro ao cadastrar criança.');
         }
@@ -668,8 +692,8 @@ async function cadastrarEvento(event) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
-        const data = await res.json();
 
+        const data = await res.json();
         if (!res.ok) {
             throw new Error(data.erro || 'Erro ao cadastrar evento.');
         }
@@ -722,8 +746,8 @@ async function registrarCheckin(event) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
         });
-        const data = await res.json();
 
+        const data = await res.json();
         if (!res.ok) {
             throw new Error(data.erro || 'Erro ao registrar check-in.');
         }
@@ -758,8 +782,8 @@ async function confirmarCheckout() {
                 observacoes_turno: obsFinal
             })
         });
-        const data = await res.json();
 
+        const data = await res.json();
         if (!res.ok) {
             throw new Error(data.erro || 'Erro ao registrar check-out.');
         }
