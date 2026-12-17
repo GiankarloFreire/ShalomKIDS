@@ -271,3 +271,105 @@ INSERT INTO presenca_espaco_kids (
 -- Pedro entrou com a tia (Ana) e ainda está PRESENTE
 (1, 3, 1, NULL, '2026-12-19 08:30:00', NULL, 'PRESENTE', 'VERDE-003', 'Trouxe abafador na mochila');
 
+SELECT
+    p.pulseira_identificacao AS pulseira,
+    c.nome AS crianca,
+    TIMESTAMPDIFF(YEAR, c.data_nascimento, CURDATE()) AS idade,
+    e.nome_evento AS evento,
+    r.nome AS responsavel_principal,
+    cr.parentesco,
+    GROUP_CONCAT(DISTINCT rt.telefone SEPARATOR ' | ') AS telefones,
+    COALESCE(GROUP_CONCAT(DISTINCT a.descricao SEPARATOR ', '), 'Nenhuma') AS alergias,
+    COALESCE(GROUP_CONCAT(DISTINCT ne.descricao SEPARATOR ', '), 'Nenhuma') AS necessidades_especiais,
+    p.data_hora_entrada AS entrada
+FROM presenca_espaco_kids p
+INNER JOIN eventos e 
+    ON p.id_evento = e.id_evento
+INNER JOIN criancas c 
+    ON p.id_crianca = c.id_crianca
+-- Busca o responsável marcado como principal para a criança
+INNER JOIN criancas_responsaveis cr 
+    ON c.id_crianca = cr.id_crianca AND cr.is_principal = TRUE
+INNER JOIN responsaveis r 
+    ON cr.id_responsavel = r.id_responsavel
+-- Busca todos os telefones do responsável principal
+LEFT JOIN responsaveis_telefones rt 
+    ON r.id_responsavel = rt.id_responsavel
+-- Busca alergias (opcional)
+LEFT JOIN criancas_alergias ca 
+    ON c.id_crianca = ca.id_crianca
+LEFT JOIN alergias a 
+    ON ca.id_alergia = a.id_alergia
+-- Busca necessidades especiais (opcional)
+LEFT JOIN criancas_necessidades cn 
+    ON c.id_crianca = cn.id_crianca
+LEFT JOIN necessidades_especiais ne 
+    ON cn.id_necessidade = ne.id_necessidade
+WHERE p.status = 'PRESENTE'
+GROUP BY
+    p.id_presenca,
+    p.pulseira_identificacao,
+    c.nome,
+    c.data_nascimento,
+    e.nome_evento,
+    r.nome,
+    cr.parentesco,
+    p.data_hora_entrada
+ORDER BY p.data_hora_entrada ASC;
+
+SELECT
+    p.pulseira_identificacao AS pulseira,
+    c.nome AS crianca,
+    r_ent.nome AS quem_fez_checkin,
+    r_aut.nome AS responsavel_autorizado,
+    cr.parentesco,
+    GROUP_CONCAT(DISTINCT CONCAT(rt.tipo, ': ', rt.telefone) SEPARATOR ' | ') AS contatos,
+    GROUP_CONCAT(DISTINCT re.email SEPARATOR ' | ') AS emails
+FROM presenca_espaco_kids p
+INNER JOIN criancas c 
+    ON p.id_crianca = c.id_crianca
+INNER JOIN responsaveis r_ent 
+    ON p.id_responsavel_entrada = r_ent.id_responsavel
+INNER JOIN criancas_responsaveis cr 
+    ON c.id_crianca = cr.id_crianca
+INNER JOIN responsaveis r_aut 
+    ON cr.id_responsavel = r_aut.id_responsavel
+LEFT JOIN responsaveis_telefones rt 
+    ON r_aut.id_responsavel = rt.id_responsavel
+LEFT JOIN responsaveis_emails re 
+    ON r_aut.id_responsavel = re.id_responsavel
+WHERE p.status = 'PRESENTE'
+  AND p.id_evento = 1 -- Altere para o ID do evento atual
+GROUP BY
+    p.id_presenca,
+    p.pulseira_identificacao,
+    c.nome,
+    r_ent.nome,
+    r_aut.nome,
+    cr.parentesco,
+    cr.is_principal
+ORDER BY c.nome, cr.is_principal DESC;
+
+SELECT
+    p.pulseira_identificacao AS pulseira,
+    c.nome AS crianca,
+    c.tipo_sanguineo,
+    a.descricao AS alergia,
+    ca.observacao AS detalhe_alergia,
+    r.nome AS responsavel_principal,
+    rt.telefone AS telefone_contato
+FROM presenca_espaco_kids p
+INNER JOIN criancas c 
+    ON p.id_crianca = c.id_crianca
+INNER JOIN criancas_alergias ca 
+    ON c.id_crianca = ca.id_crianca
+INNER JOIN alergias a 
+    ON ca.id_alergia = a.id_alergia
+INNER JOIN criancas_responsaveis cr 
+    ON c.id_crianca = cr.id_crianca AND cr.is_principal = TRUE
+INNER JOIN responsaveis r 
+    ON cr.id_responsavel = r.id_responsavel
+LEFT JOIN responsaveis_telefones rt 
+    ON r.id_responsavel = rt.id_responsavel AND rt.tipo = 'WHATSAPP'
+WHERE p.status = 'PRESENTE'
+ORDER BY c.nome, a.descricao;
