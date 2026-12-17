@@ -19,7 +19,7 @@ const pool = mysql.createPool({
 });
 
 // ============================================================================
-// FUNÇÕES AUXILIARES DE NORMALIZAÇÃO (MESMA LÓGICA DO CODIGO.GS)
+// FUNÇÕES AUXILIARES DE NORMALIZAÇÃO
 // ============================================================================
 function normalizarTexto(texto) {
     return String(texto || '')
@@ -34,23 +34,89 @@ function normalizarCPF(cpf) {
     return String(cpf || '').replace(/\D/g, '');
 }
 
+// Função auxiliar para transformar texto "amendoim, lactose" em array ["amendoim", "lactose"]
+function extrairLista(valor) {
+    if (Array.isArray(valor)) {
+        return valor.map(v => String(v || '').trim()).filter(Boolean);
+    }
+    if (!valor) return [];
+    return String(valor)
+        .split(/[,;\n]+/)
+        .map(v => v.trim())
+        .filter(Boolean);
+}
+
 // ============================================================================
-// 1. ROTA PARA CARREGAR TODOS OS DADOS INICIAIS DA INTERFACE
+// ROTA PARA CARREGAR TODOS OS DADOS INICIAIS DA INTERFACE
 // ============================================================================
 app.get('/api/dados', async (req, res) => {
     try {
-        const [responsaveis] = await pool.query('SELECT * FROM responsaveis');
+        // Monta responsáveis já trazendo endereço (3FN) e telefones (1FN)
+        const [responsaveis] = await pool.query(`
+            SELECT 
+                r.id_responsavel,
+                r.nome,
+                r.cpf,
+                GROUP_CONCAT(DISTINCT rt.telefone SEPARATOR ' | ') AS telefone,
+                cp.logradouro,
+                r.numero,
+                r.complemento,
+                cp.bairro,
+                ci.nome_cidade AS cidade,
+                ci.uf,
+                r.cep,
+                r.criado_em
+            FROM responsaveis r
+            LEFT JOIN ceps cp ON r.cep = cp.cep
+            LEFT JOIN cidades ci ON cp.id_cidade = ci.id_cidade
+            LEFT JOIN responsaveis_telefones rt ON r.id_responsavel = rt.id_responsavel
+            GROUP BY 
+                r.id_responsavel, r.nome, r.cpf, cp.logradouro, r.numero, 
+                r.complemento, cp.bairro, ci.nome_cidade, ci.uf, r.cep, r.criado_em
+        `);
+
         const [responsaveis_emails] = await pool.query('SELECT * FROM responsaveis_emails');
+        const [responsaveis_telefones] = await pool.query('SELECT * FROM responsaveis_telefones');
         const [termos_adesao] = await pool.query('SELECT * FROM termos_adesao');
-        const [criancas] = await pool.query('SELECT * FROM criancas');
+
+        // Monta crianças já trazendo responsável principal, alergias e necessidades
+        const [criancas] = await pool.query(`
+            SELECT 
+                c.id_crianca,
+                cr.id_responsavel AS id_responsavel_principal,
+                cr.parentesco,
+                c.nome,
+                c.data_nascimento,
+                c.tipo_sanguineo,
+                COALESCE(GROUP_CONCAT(DISTINCT a.descricao SEPARATOR ', '), '') AS alergias,
+                COALESCE(GROUP_CONCAT(DISTINCT ne.descricao SEPARATOR ', '), '') AS necessidades_especiais,
+                c.observacoes_medicas,
+                c.shalom,
+                c.criado_em
+            FROM criancas c
+            LEFT JOIN criancas_responsaveis cr 
+                ON c.id_crianca = cr.id_crianca AND cr.is_principal = TRUE
+            LEFT JOIN criancas_alergias ca ON c.id_crianca = ca.id_crianca
+            LEFT JOIN alergias a ON ca.id_alergia = a.id_alergia
+            LEFT JOIN criancas_necessidades cn ON c.id_crianca = cn.id_crianca
+            LEFT JOIN necessidades_especiais ne ON cn.id_necessidade = ne.id_necessidade
+            GROUP BY 
+                c.id_crianca, cr.id_responsavel, cr.parentesco, c.nome, 
+                c.data_nascimento, c.tipo_sanguineo, c.observacoes_medicas, 
+                c.shalom, c.criado_em
+        `);
+
+        const [criancas_responsaveis] = await pool.query('SELECT * FROM criancas_responsaveis');
         const [eventos] = await pool.query('SELECT * FROM eventos');
         const [presenca_espaco_kids] = await pool.query('SELECT * FROM presenca_espaco_kids');
 
         res.json({
             responsaveis,
             responsaveis_emails,
+            responsaveis_telefones,
             termos_adesao,
             criancas,
+            criancas_responsaveis,
             eventos,
             presenca_espaco_kids
         });
@@ -61,7 +127,7 @@ app.get('/api/dados', async (req, res) => {
 });
 
 // ============================================================================
-// 2. CADASTRAR RESPONSÁVEL + E-MAILS (1FN) + TERMO DE ADESÃO + IP
+//  CADASTRAR RESPONSÁVEL + ENDEREÇO + TELEFONES/E-MAILS + TERMO
 // ============================================================================
 app.post('/api/responsaveis', async (req, res) => {
     const conn = await pool.getConnection();
@@ -69,8 +135,8 @@ app.post('/api/responsaveis', async (req, res) => {
         await conn.beginTransaction();
 
         const {
-            nome, cpf, telefone, parentesco,
-            logradouro, numero, bairro, cidade, uf, cep,
+            nome, cpf, telefone, telefones,
+            logradouro, numero, complemento, bairro, cidade, uf, cep,
             emails, tipo_assinatura, hash_assinatura_digital, termo_aceito,
             ip_assinatura
         } = req.body;
@@ -79,7 +145,7 @@ app.post('/api/responsaveis', async (req, res) => {
         const cpfDigitos = normalizarCPF(cpfLimpo);
         const nomeNorm = normalizarTexto(nome);
 
-        // Verifica duplicidade por CPF (apenas dígitos) ou Nome Normalizado
+        // Verifica duplicidade por CPF ou Nome Normalizado
         const [responsaveisExistentes] = await conn.query('SELECT id_responsavel, nome, cpf FROM responsaveis');
         const duplicado = responsaveisExistentes.find(r => {
             const cpfExistente = normalizarCPF(r.cpf);
@@ -92,26 +158,74 @@ app.post('/api/responsaveis', async (req, res) => {
             return res.status(400).json({ erro: 'Este responsável já está cadastrado no sistema.' });
         }
 
-        // 1. Inserir Responsável
+        //  Tratar Endereço (estados -> cidades -> ceps)
+        let cepFinal = null;
+        if (cep && String(cep).trim()) {
+            cepFinal = String(cep).trim();
+            const ufFinal = String(uf || 'XX').trim().toUpperCase().slice(0, 2);
+            const cidadeFinal = String(cidade || 'Não informada').trim();
+            const bairroFinal = String(bairro || 'Não informado').trim();
+            const logradouroFinal = String(logradouro || 'Não informado').trim();
+
+            //  Estado
+            await conn.query(
+                'INSERT IGNORE INTO estados (uf, nome_estado) VALUES (?, ?)',
+                [ufFinal, ufFinal]
+            );
+
+            //  Cidade
+            const [cidadeRows] = await conn.query(
+                'SELECT id_cidade FROM cidades WHERE nome_cidade = ? AND uf = ? LIMIT 1',
+                [cidadeFinal, ufFinal]
+            );
+            let id_cidade;
+            if (cidadeRows.length > 0) {
+                id_cidade = cidadeRows[0].id_cidade;
+            } else {
+                const [resCidade] = await conn.query(
+                    'INSERT INTO cidades (nome_cidade, uf) VALUES (?, ?)',
+                    [cidadeFinal, ufFinal]
+                );
+                id_cidade = resCidade.insertId;
+            }
+
+            //  CEP
+            await conn.query(
+                `INSERT IGNORE INTO ceps (cep, logradouro, bairro, id_cidade)
+                 VALUES (?, ?, ?, ?)`,
+                [cepFinal, logradouroFinal, bairroFinal, id_cidade]
+            );
+        }
+
+        //  Inserir Responsável
         const [resultResp] = await conn.query(
-            `INSERT INTO responsaveis (nome, cpf, telefone, parentesco, logradouro, numero, bairro, cidade, uf, cep)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            `INSERT INTO responsaveis (nome, cpf, cep, numero, complemento)
+             VALUES (?, ?, ?, ?, ?)`,
             [
                 String(nome || '').trim(),
                 cpfLimpo,
-                telefone,
-                parentesco,
-                logradouro || '',
+                cepFinal,
                 numero || '',
-                bairro || '',
-                cidade || '',
-                uf || '',
-                cep || ''
+                complemento || ''
             ]
         );
         const id_responsavel = resultResp.insertId;
 
-        // 2. Inserir E-mails (1FN) ignorando vazios
+        // Inserir Telefones  — aceita tanto "telefone" único quanto o array "telefones"
+        const listaTelefones = Array.isArray(telefones) && telefones.length > 0
+            ? telefones
+            : extrairLista(telefone);
+
+        for (const tel of listaTelefones) {
+            if (!tel || !String(tel).trim()) continue;
+            await conn.query(
+                `INSERT INTO responsaveis_telefones (id_responsavel, telefone, tipo)
+                 VALUES (?, ?, 'CELULAR')`,
+                [id_responsavel, String(tel).trim()]
+            );
+        }
+
+        // Inserir E-mails 
         if (Array.isArray(emails)) {
             for (const email of emails) {
                 if (!email || !String(email).trim()) continue;
@@ -122,11 +236,11 @@ app.post('/api/responsaveis', async (req, res) => {
             }
         }
 
-        // 3. Captura IP enviado pelo front-end ou extrai da requisição HTTP
+        //  Captura IP enviado pelo front-end ou extrai da requisição HTTP
         const ipReal = req.headers['x-forwarded-for'] || req.socket.remoteAddress || '';
         const ipFinal = String(ip_assinatura || ipReal || 'Não identificado').trim();
 
-        // 4. Inserir Termo de Adesão com IP
+        // Inserir Termo de Adesão com IP
         await conn.query(
             `INSERT INTO termos_adesao (id_responsavel, tipo_assinatura, hash_assinatura_digital, termo_aceito, ip_assinatura)
              VALUES (?, ?, ?, ?, ?)`,
@@ -134,7 +248,7 @@ app.post('/api/responsaveis', async (req, res) => {
         );
 
         await conn.commit();
-        res.status(201).json({ mensagem: 'Responsável, e-mails, termo e IP salvos no MySQL!', id_responsavel });
+        res.status(201).json({ mensagem: 'Responsável, contatos, endereço, termo e IP salvos no MySQL!', id_responsavel });
     } catch (erro) {
         await conn.rollback();
         console.error(erro);
@@ -148,12 +262,15 @@ app.post('/api/responsaveis', async (req, res) => {
 });
 
 // ============================================================================
-// 3. CADASTRAR CRIANÇA (COM BLOQUEIO DE DUPLICIDADE E CAMPO SHALOM)
+// CADASTRAR CRIANÇA + VÍNCULO (3FN) + ALERGIAS E NECESSIDADES 
 // ============================================================================
 app.post('/api/criancas', async (req, res) => {
+    const conn = await pool.getConnection();
     try {
+        await conn.beginTransaction();
+
         const {
-            id_responsavel_principal, nome, data_nascimento,
+            id_responsavel_principal, parentesco, nome, data_nascimento,
             tipo_sanguineo, alergias, necessidades_especiais, observacoes_medicas,
             shalom
         } = req.body;
@@ -162,10 +279,13 @@ app.post('/api/criancas', async (req, res) => {
         const nascNovo = String(data_nascimento || '').split('T')[0].trim();
         const idRespNovo = Number(id_responsavel_principal);
 
-        // Verifica duplicidade: mesmo nome normalizado E (mesma data de nascimento OU mesmo responsável)
-        const [criancasExistentes] = await pool.query(
-            'SELECT id_crianca, nome, data_nascimento, id_responsavel_principal FROM criancas'
-        );
+        // Verifica duplicidade via tabela criancas_responsaveis
+        const [criancasExistentes] = await conn.query(`
+            SELECT c.id_crianca, c.nome, c.data_nascimento, cr.id_responsavel AS id_responsavel_principal
+            FROM criancas c
+            LEFT JOIN criancas_responsaveis cr 
+                ON c.id_crianca = cr.id_crianca AND cr.is_principal = TRUE
+        `);
 
         const duplicada = criancasExistentes.find(c => {
             const nomeExistente = normalizarTexto(c.nome);
@@ -178,33 +298,74 @@ app.post('/api/criancas', async (req, res) => {
         });
 
         if (duplicada) {
+            await conn.rollback();
             return res.status(400).json({ erro: 'Esta criança já está cadastrada no sistema.' });
         }
 
-        const [result] = await pool.query(
-            `INSERT INTO criancas (id_responsavel_principal, nome, data_nascimento, tipo_sanguineo, alergias, necessidades_especiais, observacoes_medicas, shalom)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        //  Inserir Criança
+        const [result] = await conn.query(
+            `INSERT INTO criancas (nome, data_nascimento, tipo_sanguineo, observacoes_medicas, shalom)
+             VALUES (?, ?, ?, ?, ?)`,
             [
-                idRespNovo,
                 String(nome || '').trim(),
                 nascNovo,
                 tipo_sanguineo || '',
-                alergias || '',
-                necessidades_especiais || '',
                 observacoes_medicas || '',
                 shalom || 'Não é do Shalom'
             ]
         );
+        const id_crianca = result.insertId;
 
-        res.status(201).json({ mensagem: 'Criança cadastrada no MySQL!', id_crianca: result.insertId });
+        // Vincular Responsável Principal em criancas_responsaveis 
+        if (idRespNovo) {
+            await conn.query(
+                `INSERT INTO criancas_responsaveis (id_crianca, id_responsavel, parentesco, is_principal)
+                 VALUES (?, ?, ?, TRUE)`,
+                [id_crianca, idRespNovo, String(parentesco || 'Responsável').trim()]
+            );
+        }
+
+        //  Inserir Alergias 
+        const listaAlergias = extrairLista(alergias);
+        for (const desc of listaAlergias) {
+            if (normalizarTexto(desc) === 'nenhuma') continue;
+            await conn.query('INSERT IGNORE INTO alergias (descricao) VALUES (?)', [desc]);
+            const [rowsAl] = await conn.query('SELECT id_alergia FROM alergias WHERE descricao = ? LIMIT 1', [desc]);
+            if (rowsAl.length > 0) {
+                await conn.query(
+                    'INSERT IGNORE INTO criancas_alergias (id_crianca, id_alergia) VALUES (?, ?)',
+                    [id_crianca, rowsAl[0].id_alergia]
+                );
+            }
+        }
+
+        //  Inserir Necessidades Especiais 
+        const listaNecessidades = extrairLista(necessidades_especiais);
+        for (const desc of listaNecessidades) {
+            if (normalizarTexto(desc) === 'nenhuma') continue;
+            await conn.query('INSERT IGNORE INTO necessidades_especiais (descricao) VALUES (?)', [desc]);
+            const [rowsNe] = await conn.query('SELECT id_necessidade FROM necessidades_especiais WHERE descricao = ? LIMIT 1', [desc]);
+            if (rowsNe.length > 0) {
+                await conn.query(
+                    'INSERT IGNORE INTO criancas_necessidades (id_crianca, id_necessidade) VALUES (?, ?)',
+                    [id_crianca, rowsNe[0].id_necessidade]
+                );
+            }
+        }
+
+        await conn.commit();
+        res.status(201).json({ mensagem: 'Criança cadastrada no MySQL!', id_crianca });
     } catch (erro) {
+        await conn.rollback();
         console.error(erro);
         res.status(500).json({ erro: 'Erro ao cadastrar criança.' });
+    } finally {
+        conn.release();
     }
 });
 
 // ============================================================================
-// 4. CADASTRAR EVENTO
+// CADASTRAR EVENTO
 // ============================================================================
 app.post('/api/eventos', async (req, res) => {
     try {
@@ -224,13 +385,12 @@ app.post('/api/eventos', async (req, res) => {
 });
 
 // ============================================================================
-// 5. CHECK-IN (ENTRADA NO ESPAÇO KIDS - BLOQUEIA PRESENÇA SIMULTÂNEA)
+//  CHECK-IN (ENTRADA NO ESPAÇO KIDS - BLOQUEIA PRESENÇA SIMULTÂNEA)
 // ============================================================================
 app.post('/api/checkin', async (req, res) => {
     try {
         const { id_evento, id_crianca, id_responsavel_entrada, pulseira_identificacao, observacoes_turno } = req.body;
 
-        // Verifica se a criança já está PRESENTE em qualquer evento
         const [presencasAtivas] = await pool.query(
             `SELECT id_presenca, id_evento FROM presenca_espaco_kids 
              WHERE id_crianca = ? AND UPPER(TRIM(status)) = 'PRESENTE'`,
@@ -265,7 +425,7 @@ app.post('/api/checkin', async (req, res) => {
 });
 
 // ============================================================================
-// 6. CHECK-OUT (SAÍDA DO ESPAÇO KIDS)
+//  CHECK-OUT (SAÍDA DO ESPAÇO KIDS)
 // ============================================================================
 app.put('/api/checkout/:id_presenca', async (req, res) => {
     try {
@@ -294,7 +454,7 @@ app.put('/api/checkout/:id_presenca', async (req, res) => {
 });
 
 // ============================================================================
-// 7. CONSULTA 1: BUSCA RÁPIDA DE EMERGÊNCIA
+//  CONSULTA 1: BUSCA RÁPIDA DE EMERGÊNCIA
 // ============================================================================
 app.get('/api/emergencia', async (req, res) => {
     try {
@@ -306,18 +466,28 @@ app.get('/api/emergencia', async (req, res) => {
                 c.nome AS nome_crianca,
                 TIMESTAMPDIFF(YEAR, c.data_nascimento, CURDATE()) AS idade,
                 c.tipo_sanguineo,
-                c.alergias,
-                c.necessidades_especiais,
+                COALESCE(GROUP_CONCAT(DISTINCT a.descricao SEPARATOR ', '), 'Nenhuma') AS alergias,
+                COALESCE(GROUP_CONCAT(DISTINCT ne.descricao SEPARATOR ', '), 'Nenhuma') AS necessidades_especiais,
                 c.observacoes_medicas,
                 r.nome AS nome_responsavel,
-                r.parentesco,
-                r.telefone,
+                cr.parentesco,
+                GROUP_CONCAT(DISTINCT rt.telefone SEPARATOR ' | ') AS telefone,
                 p.pulseira_identificacao
             FROM presenca_espaco_kids p
-            JOIN criancas c ON p.id_crianca = c.id_crianca
-            JOIN responsaveis r ON c.id_responsavel_principal = r.id_responsavel
+            INNER JOIN criancas c ON p.id_crianca = c.id_crianca
+            INNER JOIN criancas_responsaveis cr 
+                ON c.id_crianca = cr.id_crianca AND cr.is_principal = TRUE
+            INNER JOIN responsaveis r ON cr.id_responsavel = r.id_responsavel
+            LEFT JOIN responsaveis_telefones rt ON r.id_responsavel = rt.id_responsavel
+            LEFT JOIN criancas_alergias ca ON c.id_crianca = ca.id_crianca
+            LEFT JOIN alergias a ON ca.id_alergia = a.id_alergia
+            LEFT JOIN criancas_necessidades cn ON c.id_crianca = cn.id_crianca
+            LEFT JOIN necessidades_especiais ne ON cn.id_necessidade = ne.id_necessidade
             WHERE (c.nome LIKE ? OR p.pulseira_identificacao = ?)
-              AND UPPER(TRIM(p.status)) = 'PRESENTE'`,
+              AND UPPER(TRIM(p.status)) = 'PRESENTE'
+            GROUP BY 
+                p.id_presenca, c.nome, c.data_nascimento, c.tipo_sanguineo, 
+                c.observacoes_medicas, r.nome, cr.parentesco, p.pulseira_identificacao`,
             [`%${termo}%`, termo]
         );
         res.json(rows);
